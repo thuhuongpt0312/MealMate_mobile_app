@@ -135,7 +135,7 @@ fun RegisterScreen(
                     OutlinedTextField(
                         value = name,
                         placeholder = { Text("Nguyễn Minh Anh") },
-                        onValueChange = { name = it },
+                        onValueChange = { name = it.replace("\n", "").replace("\r", "") },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
@@ -152,7 +152,7 @@ fun RegisterScreen(
                 OutlinedTextField(
                     value = email,
                     placeholder = { Text("ban@example.com") },
-                    onValueChange = { email = it },
+                    onValueChange = { email = it.replace("\n", "").replace("\r", "") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -169,7 +169,7 @@ fun RegisterScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it },
+                    onValueChange = { password = it.replace("\n", "").replace("\r", "") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -209,10 +209,11 @@ fun RegisterScreen(
                     PrimaryButton(
                         label = if (isLoginMode) "Đăng nhập" else "Tạo tài khoản",
                         onClick = {
+                            val cleanPassword = password.trim()
                             if (isLoginMode) {
-                                vm.login(email.trim(), password, onSuccess = onLogin)
+                                vm.login(email.trim(), cleanPassword, onSuccess = onLogin)
                             } else {
-                                vm.register(name.trim(), email.trim(), password, onSuccess = { onRegister() })
+                                vm.register(name.trim(), email.trim(), cleanPassword, onSuccess = { onRegister() })
                             }
                         },
                     )
