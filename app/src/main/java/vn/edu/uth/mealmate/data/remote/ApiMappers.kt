@@ -26,6 +26,7 @@ fun RecipeDto.toDomain(): Meal = Meal(
     pricePerServing = pricePerServing,
     calories = calories,
     ingredients = ingredients.map { it.toDomain() },
+    imageUrl = imageUrl,
 )
 
 fun PantryItemDto.toDomain(): PantryItem = PantryItem(

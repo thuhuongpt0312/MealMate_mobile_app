@@ -4,10 +4,18 @@ export const DAYS_PER_PLAN = 7;
 export const MAX_DAYS_PER_PLAN = 7;
 
 /**
- * Tạo thực đơn nhiều ngày (S05–S07), mặc định 7 ngày. Đây là bản giả lập "AI": xoay vòng các món theo từng bữa,
- * bỏ món chứa nguyên liệu người dùng muốn tránh. Khi có API AI thật chỉ cần thay hàm này.
+ * Tạo thực đơn nhiều ngày (S05–S07), mặc định 7 ngày.
+ * Xoay vòng các món đã duyệt theo từng bữa (kèm độ lệch `offset` để mỗi lần tạo thực đơn mới sẽ đổi bộ món mới),
+ * đồng thời loại bỏ món chứa nguyên liệu người dùng cần tránh.
  */
-export function generateWeeklyPlan({ recipes, servings, avoid = [], startDate, days: dayCount = DAYS_PER_PLAN }) {
+export function generateWeeklyPlan({
+  recipes,
+  servings,
+  avoid = [],
+  startDate,
+  days: dayCount = DAYS_PER_PLAN,
+  offset = 0,
+}) {
   const avoidWords = avoid.map((a) => a.trim().toLowerCase()).filter(Boolean);
   const allowed = recipes.filter((r) => r.status === 'published' && !containsAvoided(r, avoidWords));
 
@@ -17,7 +25,7 @@ export function generateWeeklyPlan({ recipes, servings, avoid = [], startDate, d
   const days = [];
   for (let i = 0; i < dayCount; i++) {
     const date = new Date(start.getTime() + i * 86_400_000).toISOString().slice(0, 10);
-    const meals = bySlot.filter((list) => list.length).map((list) => list[i % list.length].id);
+    const meals = bySlot.filter((list) => list.length).map((list) => list[(offset + i) % list.length].id);
     days.push({ date, meals });
   }
 

@@ -48,6 +48,7 @@ import vn.edu.uth.mealmate.data.local.FavoritesStore
 import vn.edu.uth.mealmate.data.model.Meal
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.components.LoadingView
+import vn.edu.uth.mealmate.ui.components.MealThumbnail
 import vn.edu.uth.mealmate.ui.components.MessageView
 import vn.edu.uth.mealmate.ui.theme.AppColors
 import vn.edu.uth.mealmate.util.MealImages
@@ -104,8 +105,9 @@ private fun MealDetailContent(
                 .height(240.dp)
                 .background(AppColors.GreenDark),
         ) {
-            Image(
-                painter = painterResource(MealImages.forMeal(meal.id)),
+            MealThumbnail(
+                mealId = meal.id,
+                imageUrl = meal.imageUrl,
                 contentDescription = meal.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

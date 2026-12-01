@@ -20,6 +20,7 @@ object Routes {
     const val COST_STATS = "cost_stats"            // S15
     const val PROFILE = "profile"                  // S16
     const val IMAGE_CREDITS = "image_credits"      // Nguồn hình ảnh
+    const val ADMIN = "admin"                      // Bảng điều khiển Quản trị
 
     fun mealDetail(mealId: String, servings: Int = 1) = "meal_detail/$mealId?servings=$servings"
     fun generating(days: Int, servings: Int) = "generating?days=$days&servings=$servings"

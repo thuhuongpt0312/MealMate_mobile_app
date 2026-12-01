@@ -32,6 +32,7 @@ data class RecipeDto(
     val pricePerServing: Long,
     val calories: Int,
     val ingredients: List<IngredientDto>,
+    val imageUrl: String? = null,
 )
 
 data class PantryItemDto(
@@ -142,4 +143,106 @@ interface MealMateApi {
         @Path("itemId") itemId: String,
         @Body body: BoughtRequest,
     ): ShoppingItemDto
+
+    // --- Quản trị hệ thống (Admin) ---
+    @GET("admin/dashboard/overview")
+    suspend fun adminOverview(): AdminOverviewDto
+
+    @GET("admin/dashboard/activity")
+    suspend fun adminActivity(@Query("days") days: Int = 7): AdminActivityResponse
+
+    @GET("admin/dashboard/popular-recipes")
+    suspend fun adminPopularRecipes(@Query("limit") limit: Int = 5): ListResponse<PopularRecipeDto>
+
+    @GET("admin/users")
+    suspend fun adminUsers(
+        @Query("q") query: String? = null,
+        @Query("status") status: String? = null,
+        @Query("role") role: String? = null,
+        @Query("limit") limit: Int = 100,
+    ): ListResponse<AdminUserDto>
+
+    @GET("admin/users/{id}")
+    suspend fun adminUserDetail(@Path("id") id: String): AdminUserDetailDto
+
+    @PATCH("admin/users/{id}")
+    suspend fun adminUpdateUser(
+        @Path("id") id: String,
+        @Body body: UpdateUserAdminRequest,
+    ): AdminUserDto
+
+    @GET("admin/recipes")
+    suspend fun adminRecipes(
+        @Query("q") query: String? = null,
+        @Query("slot") slot: String? = null,
+        @Query("status") status: String? = null,
+        @Query("limit") limit: Int = 100,
+    ): ListResponse<AdminRecipeDto>
+
+    @POST("admin/recipes")
+    suspend fun adminCreateRecipe(@Body body: SaveRecipeRequest): AdminRecipeDto
+
+    @PUT("admin/recipes/{id}")
+    suspend fun adminUpdateRecipe(
+        @Path("id") id: String,
+        @Body body: SaveRecipeRequest,
+    ): AdminRecipeDto
+
+    @PATCH("admin/recipes/{id}/status")
+    suspend fun adminSetRecipeStatus(
+        @Path("id") id: String,
+        @Body body: RecipeStatusRequest,
+    ): AdminRecipeDto
+
+    @DELETE("admin/recipes/{id}")
+    suspend fun adminDeleteRecipe(@Path("id") id: String): retrofit2.Response<Unit>
+
+    @GET("admin/ingredients")
+    suspend fun adminIngredients(
+        @Query("q") query: String? = null,
+        @Query("group") group: String? = null,
+        @Query("limit") limit: Int = 100,
+    ): ListResponse<AdminIngredientDto>
+
+    @POST("admin/ingredients")
+    suspend fun adminCreateIngredient(@Body body: SaveIngredientRequest): AdminIngredientDto
+
+    @PUT("admin/ingredients/{id}")
+    suspend fun adminUpdateIngredient(
+        @Path("id") id: String,
+        @Body body: SaveIngredientRequest,
+    ): AdminIngredientDto
+
+    @DELETE("admin/ingredients/{id}")
+    suspend fun adminDeleteIngredient(@Path("id") id: String): retrofit2.Response<Unit>
+
+    @GET("admin/meal-plans")
+    suspend fun adminMealPlans(
+        @Query("userId") userId: String? = null,
+        @Query("limit") limit: Int = 50,
+    ): ListResponse<AdminMealPlanSummaryDto>
+
+    @GET("admin/reports/cost")
+    suspend fun adminCostReport(@Query("period") period: String = "month"): AdminCostReportDto
+
+    @GET("admin/reports/retention")
+    suspend fun adminRetentionReport(): AdminRetentionDto
+
+    @GET("admin/reports/export")
+    suspend fun adminExportCsv(@Query("period") period: String = "month"): AdminExportCsvDto
+
+    @GET("admin/notifications")
+    suspend fun adminNotifications(): ListResponse<AdminNotificationDto>
+
+    @POST("admin/notifications")
+    suspend fun adminSendNotification(@Body body: SendNotificationRequest): AdminNotificationDto
+
+    @GET("admin/settings")
+    suspend fun adminGetSettings(): AdminSystemSettingsDto
+
+    @PUT("admin/settings")
+    suspend fun adminUpdateSettings(@Body body: AdminSystemSettingsDto): AdminSystemSettingsDto
+
+    @GET("admin/audit-logs")
+    suspend fun adminAuditLogs(@Query("limit") limit: Int = 50): ListResponse<AdminAuditLogDto>
 }

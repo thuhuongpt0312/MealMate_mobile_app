@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { seedRecipes } from '../src/data/seed.js';
+import { baseSeedRecipes, seedRecipes } from '../src/data/seed.js';
 import { DAYS_PER_PLAN, generateWeeklyPlan } from '../src/services/mealPlanner.js';
 import { buildShoppingList } from '../src/services/shoppingListBuilder.js';
 
@@ -38,7 +38,7 @@ describe('buildShoppingList', () => {
 
 describe('generateWeeklyPlan', () => {
   it('tạo đủ 7 ngày, mỗi ngày một món cho mỗi bữa', () => {
-    const plan = generateWeeklyPlan({ recipes: seedRecipes(), servings: 2, startDate: '2026-10-26' });
+    const plan = generateWeeklyPlan({ recipes: baseSeedRecipes(), servings: 2, startDate: '2026-10-26' });
     assert.equal(plan.days.length, DAYS_PER_PLAN);
     assert.equal(plan.startDate, '2026-10-26');
     assert.equal(plan.endDate, '2026-11-01');
@@ -47,21 +47,30 @@ describe('generateWeeklyPlan', () => {
     assert.equal(plan.totalCost, 117_000 * 2 * 7);
   });
 
+  it('kho 52 món cho phép 7 ngày hoàn toàn không lặp lại món nào', () => {
+    const allRecipes = seedRecipes();
+    assert.ok(allRecipes.length >= 50);
+    const plan = generateWeeklyPlan({ recipes: allRecipes, servings: 2, startDate: '2026-10-26' });
+    const allChosenIds = plan.days.flatMap((d) => d.meals);
+    assert.equal(allChosenIds.length, 28);
+    assert.equal(new Set(allChosenIds).size, 28);
+  });
+
   it('tạo số ngày theo yêu cầu', () => {
-    const plan = generateWeeklyPlan({ recipes: seedRecipes(), servings: 2, startDate: '2026-10-26', days: 3 });
+    const plan = generateWeeklyPlan({ recipes: baseSeedRecipes(), servings: 2, startDate: '2026-10-26', days: 3 });
     assert.equal(plan.days.length, 3);
     assert.equal(plan.endDate, '2026-10-28');
     assert.equal(plan.totalCost, 117_000 * 2 * 3);
   });
 
   it('bỏ món chứa nguyên liệu cần tránh', () => {
-    const plan = generateWeeklyPlan({ recipes: seedRecipes(), servings: 1, avoid: ['thịt heo'], startDate: '2026-10-26' });
+    const plan = generateWeeklyPlan({ recipes: baseSeedRecipes(), servings: 1, avoid: ['thịt heo'], startDate: '2026-10-26' });
     assert.ok(plan.days.every((d) => !d.meals.includes('bun-thit-nuong')));
     assert.equal(plan.days[0].meals.length, 3);
   });
 
   it('bỏ món chưa được duyệt', () => {
-    const recipes = seedRecipes().map((r) => (r.id === 'com-ga-gung' ? { ...r, status: 'draft' } : r));
+    const recipes = baseSeedRecipes().map((r) => (r.id === 'com-ga-gung' ? { ...r, status: 'draft' } : r));
     const plan = generateWeeklyPlan({ recipes, servings: 1, startDate: '2026-10-26' });
     assert.ok(plan.days.every((d) => !d.meals.includes('com-ga-gung')));
   });

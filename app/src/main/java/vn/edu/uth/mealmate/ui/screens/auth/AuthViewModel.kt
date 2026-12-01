@@ -23,24 +23,24 @@ class AuthViewModel(
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Idle)
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
-    fun login(email: String, password: String, onSuccess: () -> Unit = {}) =
+    fun login(email: String, password: String, onSuccess: (UserDto) -> Unit = {}) =
         submit(onSuccess) { repository.login(email, password) }
 
-    fun register(name: String, email: String, password: String, onSuccess: () -> Unit = {}) =
+    fun register(name: String, email: String, password: String, onSuccess: (UserDto) -> Unit = {}) =
         submit(onSuccess) { repository.register(name, email, password) }
 
     fun resetState() {
         _uiState.value = AuthUiState.Idle
     }
 
-    private fun submit(onSuccess: () -> Unit, action: suspend () -> Result<UserDto>) {
+    private fun submit(onSuccess: (UserDto) -> Unit, action: suspend () -> Result<UserDto>) {
         if (_uiState.value is AuthUiState.Loading) return // chặn bấm nút nhiều lần
         viewModelScope.launch {
             _uiState.value = AuthUiState.Loading
             action()
                 .onSuccess {
                     _uiState.value = AuthUiState.Success(it)
-                    onSuccess()
+                    onSuccess(it)
                 }
                 .onFailure { _uiState.value = AuthUiState.Error(it.message.orEmpty()) }
         }

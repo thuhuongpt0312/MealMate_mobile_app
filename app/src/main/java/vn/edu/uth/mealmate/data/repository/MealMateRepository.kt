@@ -65,7 +65,12 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
         _activePlanId.value = null
     }
 
-    suspend fun getMe(): Result<UserDto> = call { me().user.also { _currentUser.value = it } }
+    suspend fun getMe(): Result<UserDto> = call {
+        me().user.also {
+            _currentUser.value = it
+            SessionManager.saveRole(it.role)
+        }
+    }
 
     suspend fun getPreferences(): Result<PreferencesDto> = call { preferences() }
 
@@ -108,7 +113,7 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
         call { setBought(planId, itemId, BoughtRequest(bought)) }
 
     private fun onSignedIn(token: String, user: UserDto): UserDto {
-        SessionManager.save(token)
+        SessionManager.save(token, user.role)
         _currentUser.value = user
         _activePlanId.value = null
         return user

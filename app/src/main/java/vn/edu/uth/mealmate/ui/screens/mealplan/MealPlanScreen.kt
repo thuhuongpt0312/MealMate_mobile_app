@@ -46,6 +46,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
 import vn.edu.uth.mealmate.ui.components.LoadingView
+import vn.edu.uth.mealmate.ui.components.MealThumbnail
 import vn.edu.uth.mealmate.ui.components.MessageView
 import vn.edu.uth.mealmate.ui.components.PrimaryButton
 import vn.edu.uth.mealmate.ui.theme.AppColors
@@ -248,6 +249,7 @@ private fun PlanContent(
         val recipe = plan.recipes?.get(mealId)
         MealCardItem(
             mealId = mealId,
+            imageUrl = recipe?.imageUrl,
             slotName = recipe?.slot?.let { slot -> MealSlot.entries.find { it.name == slot }?.label }?.uppercase() ?: "MÓN ĂN",
             title = recipe?.name ?: mealId,
             subtitle = recipe?.let { "${it.minutes} phút · ${formatVnd(it.pricePerServing)}/phần" }.orEmpty(),
@@ -263,6 +265,7 @@ private fun PlanContent(
 @Composable
 private fun MealCardItem(
     mealId: String,
+    imageUrl: String? = null,
     slotName: String,
     title: String,
     subtitle: String,
@@ -281,8 +284,9 @@ private fun MealCardItem(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Image(
-                painter = painterResource(MealImages.forMeal(mealId)),
+            MealThumbnail(
+                mealId = mealId,
+                imageUrl = imageUrl,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
@@ -55,6 +56,7 @@ fun ProfileScreen(
     onCostStats: () -> Unit = {},
     onImageCredits: () -> Unit = {},
     onEditPreferences: () -> Unit = {},
+    onOpenAdmin: () -> Unit = {},
     vm: ProfileViewModel = viewModel(),
 ) {
     val uiState by vm.uiState.collectAsState()
@@ -204,6 +206,52 @@ fun ProfileScreen(
         }
 
         Spacer(Modifier.height(20.dp))
+
+        if (user?.role == "admin") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF1B4332))
+                    .clickable { onOpenAdmin() }
+                    .padding(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Outlined.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = Color(0xFF86EFAC),
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Bảng điều khiển Quản trị",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Quản lý món ăn, nguyên liệu, người dùng & báo cáo",
+                                fontSize = 11.sp,
+                                color = Color(0xFFD1FAE5),
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = Color.White,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         // Danh sách mục cài đặt
         Column(

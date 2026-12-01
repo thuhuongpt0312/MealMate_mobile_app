@@ -32,6 +32,7 @@ data class Meal(
     val pricePerServing: Long,
     val calories: Int,
     val ingredients: List<Ingredient>,
+    val imageUrl: String? = null,
 )
 
 /** Nguyên liệu đang có trong tủ bếp (S10). */
