@@ -53,6 +53,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.domain.displayName
+import vn.edu.uth.mealmate.ui.components.MealThumbnail
 import vn.edu.uth.mealmate.ui.theme.AppColors
 import vn.edu.uth.mealmate.util.MealImages
 import vn.edu.uth.mealmate.util.budgetPercent
@@ -275,8 +276,9 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Dish thumbnail
-                Image(
-                    painter = painterResource(MealImages.forMeal(nextMeal?.id)),
+                MealThumbnail(
+                    mealId = nextMeal?.id,
+                    imageUrl = nextMeal?.imageUrl,
                     contentDescription = nextMeal?.name ?: "Món ăn",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

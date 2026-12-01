@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import vn.edu.uth.mealmate.data.remote.UserDto
 import vn.edu.uth.mealmate.ui.components.MealMateBrandBadge
 import vn.edu.uth.mealmate.ui.components.PrimaryButton
 import vn.edu.uth.mealmate.ui.theme.AppColors
@@ -54,7 +55,7 @@ import vn.edu.uth.mealmate.util.MealImages
 @Composable
 fun RegisterScreen(
     onRegister: () -> Unit = {},
-    onLogin: () -> Unit = onRegister,
+    onLogin: (UserDto) -> Unit = { onRegister() },
     vm: AuthViewModel = viewModel(),
 ) {
     // rememberSaveable để xoay màn hình không mất chữ đang gõ (mật khẩu thì không lưu)
@@ -211,7 +212,7 @@ fun RegisterScreen(
                             if (isLoginMode) {
                                 vm.login(email.trim(), password, onSuccess = onLogin)
                             } else {
-                                vm.register(name.trim(), email.trim(), password, onSuccess = onRegister)
+                                vm.register(name.trim(), email.trim(), password, onSuccess = { onRegister() })
                             }
                         },
                     )

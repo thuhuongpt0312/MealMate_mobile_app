@@ -19,16 +19,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,93 +34,97 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import vn.edu.uth.mealmate.data.model.FoodGroup
+import vn.edu.uth.mealmate.data.remote.MealPlanDto
+import vn.edu.uth.mealmate.data.remote.ShoppingItemDto
+import vn.edu.uth.mealmate.data.repository.MealMateRepository
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.theme.AppColors
+import vn.edu.uth.mealmate.util.formatDateRange
+import vn.edu.uth.mealmate.util.formatVnd
+import vn.edu.uth.mealmate.util.parseApiDate
+import vn.edu.uth.mealmate.util.shortLabel
 
-enum class StatsPeriod(val label: String) {
-    WEEK("Tuần"),
-    MONTH("Tháng"),
-    QUARTER("3 tháng"),
-    YEAR("Năm"),
+enum class StatsPeriod(val label: String, val daysWindow: Long, val budgetMultiplier: Int) {
+    WEEK("Tuần", 7, 1),
+    MONTH("Tháng", 30, 4),
+    QUARTER("3 tháng", 90, 12),
+    YEAR("Năm", 365, 52),
 }
 
-enum class StatsViewState {
-    NORMAL,
-    EMPTY,
-    LOADING,
-}
+private data class LoadedStats(
+    val plans: List<MealPlanDto> = emptyList(),
+    val activePlanDetail: MealPlanDto? = null,
+    val shoppingItems: List<ShoppingItemDto> = emptyList(),
+    val weeklyBudget: Long = 700_000L,
+)
 
 @Composable
 fun CostStatsScreen(onBack: () -> Unit = {}) {
     var period by remember { mutableStateOf(StatsPeriod.WEEK) }
-    var viewState by remember { mutableStateOf(StatsViewState.NORMAL) }
+    var loading by remember { mutableStateOf(true) }
+    var data by remember { mutableStateOf(LoadedStats()) }
 
-    val periodTitle = when (period) {
-        StatsPeriod.WEEK -> "11–17/03"
-        StatsPeriod.MONTH -> "Tháng 03/2026"
-        StatsPeriod.QUARTER -> "Quý 1/2026"
-        StatsPeriod.YEAR -> "Năm 2026"
-    }
+    LaunchedEffect(period) {
+        loading = true
+        val repo = MealMateRepository.instance
+        val weeklyBudget = repo.getPreferences().getOrNull()?.weeklyBudget ?: 700_000L
+        val allPlans = repo.getPlans().getOrDefault(emptyList())
+        val cutoff = LocalDate.now().minusDays(period.daysWindow)
 
-    val totalSpent = when (period) {
-        StatsPeriod.WEEK -> "650.000đ"
-        StatsPeriod.MONTH -> "2.480.000đ"
-        StatsPeriod.QUARTER -> "7.350.000đ"
-        StatsPeriod.YEAR -> "28.900.000đ"
-    }
-
-    val budgetText = when (period) {
-        StatsPeriod.WEEK -> "Ngân sách 700.000đ"
-        StatsPeriod.MONTH -> "Ngân sách 2.800.000đ"
-        StatsPeriod.QUARTER -> "Ngân sách 8.400.000đ"
-        StatsPeriod.YEAR -> "Ngân sách 33.600.000đ"
-    }
-
-    val comparisonText = when (period) {
-        StatsPeriod.WEEK -> "+4,2% so với kỳ trước"
-        StatsPeriod.MONTH -> "-8% so với kỳ trước"
-        StatsPeriod.QUARTER -> "+2,1% so với kỳ trước"
-        StatsPeriod.YEAR -> "-5,4% so với kỳ trước"
-    }
-    val isPositiveComparison = period == StatsPeriod.WEEK || period == StatsPeriod.QUARTER
-
-    // Biểu đồ thời gian theo chu kỳ được chọn
-    val timeBars = when (period) {
-        StatsPeriod.WEEK -> listOf(
-            "T2" to 0.45f,
-            "T3" to 0.55f,
-            "T4" to 0.60f,
-            "T5" to 0.85f,
-            "T6" to 0.60f,
-            "T7" to 0.95f,
-            "CN" to 0.50f,
-        )
-        StatsPeriod.MONTH -> listOf(
-            "Tuần 1" to 0.60f,
-            "Tuần 2" to 0.75f,
-            "Tuần 3" to 0.95f,
-            "Tuần 4" to 0.70f,
-            "Tuần 5" to 0.45f,
-        )
-        StatsPeriod.QUARTER -> listOf(
-            "T1" to 0.65f,
-            "T2" to 0.95f,
-            "T3" to 0.85f,
-        )
-        StatsPeriod.YEAR -> (1..12).map {
-            "T$it" to if (it == 6) 0.95f else (0.45f + ((it * 7) % 5) * 0.1f)
+        val filteredPlans = if (period == StatsPeriod.WEEK) {
+            val active = repo.getActivePlan().getOrNull()
+            if (active != null) listOf(active) else allPlans.take(1)
+        } else {
+            allPlans.filter { plan ->
+                val start = parseApiDate(plan.startDate)
+                start == null || !start.isBefore(cutoff)
+            }
         }
+
+        val activeDetail = if (filteredPlans.isNotEmpty()) {
+            repo.getPlan(filteredPlans.first().id).getOrNull() ?: filteredPlans.first()
+        } else {
+            null
+        }
+
+        val allShopping = filteredPlans.flatMap { p ->
+            repo.getShoppingList(p.id).getOrNull()?.items.orEmpty()
+        }
+
+        data = LoadedStats(
+            plans = filteredPlans,
+            activePlanDetail = activeDetail,
+            shoppingItems = allShopping,
+            weeklyBudget = weeklyBudget,
+        )
+        loading = false
     }
 
-    // Chi tiêu theo nhóm thực phẩm
-    val groupStats = listOf(
-        Triple("Thịt & đạm", "310.000đ", 0.48f),
-        Triple("Rau củ", "180.000đ", 0.28f),
-        Triple("Đồ khô", "110.000đ", 0.17f),
-        Triple("Sữa & trứng", "50.000đ", 0.07f),
-    )
+    val plans = data.plans
+    val periodBudget = data.weeklyBudget * period.budgetMultiplier
+    val totalPlanCost = plans.sumOf { it.totalCost }
+    val totalShoppingCost = data.shoppingItems.sumOf { it.cost }
+    val savedByPantry = (totalPlanCost - totalShoppingCost).coerceAtLeast(0L)
+    val budgetRatio = if (periodBudget > 0) (totalPlanCost.toFloat() / periodBudget.toFloat()) else 0f
+    val budgetPct = (budgetRatio * 100).toInt()
+    val isWithinBudget = totalPlanCost <= periodBudget
+
+    val totalMealsCount = plans.sumOf { p -> p.days.sumOf { it.meals.size } }.coerceAtLeast(1)
+    val totalPersonDays = plans.sumOf { p -> (p.days.size * p.servings) }.coerceAtLeast(1)
+    val avgPerMeal = totalPlanCost / totalMealsCount
+    val avgPerPersonDay = totalPlanCost / totalPersonDays
+
+    val subtitle = when (period) {
+        StatsPeriod.WEEK -> data.activePlanDetail?.let { formatDateRange(it.startDate, it.endDate) } ?: "7 ngày gần nhất"
+        StatsPeriod.MONTH -> "30 ngày gần nhất (${plans.size} thực đơn)"
+        StatsPeriod.QUARTER -> "90 ngày gần nhất (${plans.size} thực đơn)"
+        StatsPeriod.YEAR -> "365 ngày gần nhất (${plans.size} thực đơn)"
+    }
 
     Column(
         modifier = Modifier
@@ -135,6 +135,7 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
     ) {
         HeaderBar(
             title = "Thống kê chi phí",
+            subtitle = subtitle,
             onBack = onBack,
         )
 
@@ -157,10 +158,7 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isSelected) AppColors.Ink else Color.Transparent)
-                        .clickable {
-                            period = p
-                            viewState = StatsViewState.NORMAL
-                        }
+                        .clickable { period = p }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -174,45 +172,29 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
-        // Period Navigator (< 11-17/03 >)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = {
-                    viewState = if (viewState == StatsViewState.NORMAL) StatsViewState.EMPTY else StatsViewState.NORMAL
-                },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "Trước", tint = AppColors.Muted)
+        when {
+            loading -> {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(AppColors.Line.copy(alpha = 0.5f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(AppColors.Line.copy(alpha = 0.5f)),
+                    )
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = periodTitle,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = AppColors.Ink,
-            )
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    viewState = if (viewState == StatsViewState.NORMAL) StatsViewState.EMPTY else StatsViewState.NORMAL
-                },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(Icons.Filled.ChevronRight, contentDescription = "Sau", tint = AppColors.Muted)
-            }
-        }
 
-        Spacer(Modifier.height(14.dp))
-
-        when (viewState) {
-            StatsViewState.EMPTY -> {
-                // S15 - Trạng thái trống
+            plans.isEmpty() -> {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -237,64 +219,27 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                                 modifier = Modifier.size(32.dp),
                             )
                         }
-
                         Spacer(Modifier.height(16.dp))
-
                         Text(
                             text = "Chưa có dữ liệu chi tiêu cho giai đoạn này",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.Ink,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            textAlign = TextAlign.Center,
                         )
-
                         Spacer(Modifier.height(4.dp))
-
                         Text(
-                            text = "Hãy thêm chi phí mua sắm để xem báo cáo.",
+                            text = "Hãy tạo thực đơn tuần để hệ thống tự động thống kê chi phí thực tế.",
                             fontSize = 13.sp,
                             color = AppColors.Muted,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            textAlign = TextAlign.Center,
                         )
-
-                        Spacer(Modifier.height(18.dp))
-
-                        Button(
-                            onClick = {
-                                period = StatsPeriod.WEEK
-                                viewState = StatsViewState.NORMAL
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.Green),
-                            shape = RoundedCornerShape(20.dp),
-                        ) {
-                            Text("Xem tuần này", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
                     }
                 }
             }
 
-            StatsViewState.LOADING -> {
-                // S15 - Đang tải (Skeleton)
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(AppColors.Line.copy(alpha = 0.5f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(AppColors.Line.copy(alpha = 0.5f)),
-                    )
-                }
-            }
-
-            StatsViewState.NORMAL -> {
-                // Card Tổng chi
+            else -> {
+                // Card Tổng chi thực tế
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -305,14 +250,14 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                 ) {
                     Column {
                         Text(
-                            text = "TỔNG CHI",
+                            text = "TỔNG CHI DỰ KIẾN",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.Muted,
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = totalSpent,
+                            text = formatVnd(totalPlanCost),
                             fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = AppColors.Ink,
@@ -325,42 +270,45 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(text = budgetText, fontSize = 12.sp, color = AppColors.Muted)
-                            Text(text = "92%", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.Green)
+                            Text(text = "Ngân sách ${formatVnd(periodBudget)}", fontSize = 12.sp, color = AppColors.Muted)
+                            Text(
+                                text = "$budgetPct%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isWithinBudget) AppColors.Green else AppColors.Orange,
+                            )
                         }
 
                         Spacer(Modifier.height(6.dp))
 
                         LinearProgressIndicator(
-                            progress = { 0.92f },
+                            progress = { budgetRatio.coerceIn(0f, 1f) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = AppColors.Green,
+                            color = if (isWithinBudget) AppColors.Green else AppColors.Orange,
                             trackColor = AppColors.Line,
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                        // Badge so với kỳ trước
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (isPositiveComparison) Color(0xFFE8F5E9) else Color(0xFFFBEAE8))
+                                .background(Color(0xFFE8F5E9))
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                         ) {
                             Text(
-                                text = comparisonText,
+                                text = "Đi chợ thực tế: ${formatVnd(totalShoppingCost)} • Tiết kiệm nhờ tủ bếp: ${formatVnd(savedByPantry)}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isPositiveComparison) AppColors.GreenDark else Color(0xFFC0392B),
+                                color = AppColors.GreenDark,
                             )
                         }
 
                         Spacer(Modifier.height(14.dp))
 
-                        // 2 Thẻ con
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -373,7 +321,7 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                                     .padding(12.dp),
                             ) {
                                 Column {
-                                    Text(text = "31.000đ", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                                    Text(text = formatVnd(avgPerMeal), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                                     Text(text = "Trung bình/bữa", fontSize = 11.sp, color = AppColors.Muted)
                                 }
                             }
@@ -386,8 +334,81 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                                     .padding(12.dp),
                             ) {
                                 Column {
-                                    Text(text = "10.300đ", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
-                                    Text(text = "Trung bình/người", fontSize = 11.sp, color = AppColors.Muted)
+                                    Text(text = formatVnd(avgPerPersonDay), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                                    Text(text = "TB/người/ngày", fontSize = 11.sp, color = AppColors.Muted)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Biểu đồ chi tiêu từng ngày của thực đơn đang chọn
+                val detail = data.activePlanDetail
+                if (detail != null && detail.days.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = if (period == StatsPeriod.WEEK) "Chi phí theo từng ngày trong tuần" else "Chi phí theo các thực đơn",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.Ink,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    val bars: List<Pair<String, Long>> = if (period == StatsPeriod.WEEK && detail.recipes != null) {
+                        detail.days.map { d ->
+                            val lbl = parseApiDate(d.date)?.dayOfWeek?.shortLabel() ?: d.date.takeLast(2)
+                            val dayCost = d.meals.sumOf { id -> (detail.recipes[id]?.pricePerServing ?: 0L) * detail.servings }
+                            lbl to dayCost
+                        }
+                    } else {
+                        plans.take(7).reversed().mapIndexed { idx, p ->
+                            p.startDate.takeLast(5) to p.totalCost
+                        }
+                    }
+
+                    val maxBar = (bars.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(AppColors.Surface)
+                            .border(1.dp, AppColors.Line, RoundedCornerShape(18.dp))
+                            .padding(18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(145.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            bars.forEach { (label, cost) ->
+                                val fraction = (cost.toFloat() / maxBar.toFloat()).coerceIn(0.15f, 1f)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Bottom,
+                                ) {
+                                    Text(
+                                        text = "${cost / 1000}k",
+                                        fontSize = 9.sp,
+                                        color = AppColors.Muted,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(24.dp)
+                                            .height((105 * fraction).dp)
+                                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                            .background(if (fraction > 0.92f) AppColors.Orange else AppColors.Green),
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = AppColors.Muted,
+                                    )
                                 }
                             }
                         }
@@ -396,9 +417,9 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
 
                 Spacer(Modifier.height(20.dp))
 
-                // Biểu đồ Chi tiêu theo thời gian
+                // Chi tiêu đi chợ thật theo nhóm thực phẩm
                 Text(
-                    text = "Chi tiêu theo thời gian",
+                    text = "Chi tiêu đi chợ theo nhóm thực phẩm",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = AppColors.Ink,
@@ -406,57 +427,11 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
 
                 Spacer(Modifier.height(12.dp))
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(AppColors.Surface)
-                        .border(1.dp, AppColors.Line, RoundedCornerShape(18.dp))
-                        .padding(18.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        timeBars.forEach { (label, fraction) ->
-                            val isPeak = fraction > 0.9f
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Bottom,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(if (timeBars.size > 7) 16.dp else 24.dp)
-                                        .height((110 * fraction).dp)
-                                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                                        .background(if (isPeak) AppColors.Orange else AppColors.Green),
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = label,
-                                    fontSize = if (timeBars.size > 7) 9.sp else 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = AppColors.Muted,
-                                )
-                            }
-                        }
-                    }
+                val totalShopNonZero = totalShoppingCost.coerceAtLeast(1L)
+                val groupAmounts = FoodGroup.entries.map { fg ->
+                    val sum = data.shoppingItems.filter { it.group == fg.name }.sumOf { it.cost }
+                    Triple(fg.label, sum, (sum.toFloat() / totalShopNonZero.toFloat()).coerceIn(0f, 1f))
                 }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Chi tiêu theo nhóm thực phẩm (S15 Figma)
-                Text(
-                    text = "Chi tiêu theo nhóm thực phẩm",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.Ink,
-                )
-
-                Spacer(Modifier.height(12.dp))
 
                 Box(
                     modifier = Modifier
@@ -467,7 +442,7 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                         .padding(16.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        groupStats.forEach { (name, cost, percent) ->
+                        groupAmounts.forEach { (name, cost, percent) ->
                             Column {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -475,7 +450,7 @@ fun CostStatsScreen(onBack: () -> Unit = {}) {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(text = name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Ink)
-                                    Text(text = cost, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                                    Text(text = formatVnd(cost), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 LinearProgressIndicator(

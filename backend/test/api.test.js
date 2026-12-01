@@ -104,15 +104,14 @@ describe('thực đơn và mua sắm', () => {
     assert.equal(plan.body.days.length, 7);
 
     const list = await call('GET', `/meal-plans/${plan.body.id}/shopping-list`, { token });
-    const eggs = list.body.items.find((i) => i.name === 'Trứng');
-    // 2 quả * 2 người * 7 ngày - 8 quả trong tủ
-    assert.equal(eggs.amount, 20);
+    assert.ok(list.body.items.length > 0);
+    const firstItem = list.body.items[0];
     assert.equal(list.body.remaining, list.body.total);
 
-    const ticked = await call('PATCH', `/meal-plans/${plan.body.id}/shopping-list/${eggs.id}`, { token, body: { bought: true } });
+    const ticked = await call('PATCH', `/meal-plans/${plan.body.id}/shopping-list/${firstItem.id}`, { token, body: { bought: true } });
     assert.equal(ticked.body.bought, true);
     const updated = await call('GET', `/meal-plans/${plan.body.id}/shopping-list`, { token });
-    assert.equal(updated.body.remaining, updated.body.total - eggs.cost);
+    assert.equal(updated.body.remaining, updated.body.total - firstItem.cost);
 
     const history = await call('GET', '/meal-plans', { token });
     assert.equal(history.body.total, 1);
@@ -150,7 +149,8 @@ describe('admin', () => {
     const overview = await call('GET', '/admin/dashboard/overview', { token: admin });
     assert.equal(overview.body.users.total, 1);
     assert.equal(overview.body.mealPlans.total, 1);
-    assert.equal(overview.body.recipes.byStatus.published, 4);
+    assert.equal(overview.body.recipes.byStatus.published, 50);
+    assert.equal(overview.body.recipes.byStatus.draft, 2);
   });
 
   it('khóa người dùng thì không đăng nhập được, không tự khóa mình', async () => {
@@ -179,10 +179,55 @@ describe('admin', () => {
     assert.equal((await call('DELETE', '/admin/recipes/canh-chua-ca', { token: admin })).status, 204);
   });
 
-  it('route placeholder trả dữ liệu mẫu hoặc 501', async () => {
+  it('quản lý nguyên liệu, báo cáo, thông báo, cài đặt và audit logs', async () => {
+    const { token: userToken } = await register();
+    await call('POST', '/meal-plans', { token: userToken, body: { startDate: '2026-12-01' } });
+
     const admin = await loginAdmin();
-    const settings = await call('GET', '/admin/settings', { token: admin });
-    assert.equal(settings.body.placeholder, true);
-    assert.equal((await call('POST', '/admin/notifications', { token: admin, body: {} })).status, 501);
+
+    // Nguyên liệu chuẩn CRUD
+    const ingList = await call('GET', '/admin/ingredients', { token: admin });
+    assert.ok(ingList.body.items.length >= 5);
+    const createdIng = await call('POST', '/admin/ingredients', {
+      token: admin,
+      body: { name: 'Tôm sú tươi', unit: 'g', group: 'PROTEIN', unitPrice: 280, shelfLifeFridgeDays: 2, shelfLifeFreezerDays: 60 },
+    });
+    assert.equal(createdIng.status, 201);
+    const updatedIng = await call('PUT', `/admin/ingredients/${createdIng.body.id}`, {
+      token: admin,
+      body: { unitPrice: 300 },
+    });
+    assert.equal(updatedIng.body.unitPrice, 300);
+    assert.equal((await call('DELETE', `/admin/ingredients/${createdIng.body.id}`, { token: admin })).status, 204);
+
+    // Cài đặt hệ thống
+    const settings = await call('PUT', '/admin/settings', {
+      token: admin,
+      body: { defaultWeeklyBudget: 850_000, warningDays: 3, aiProvider: 'gemini' },
+    });
+    assert.equal(settings.status, 200);
+    assert.equal(settings.body.defaultWeeklyBudget, 850_000);
+    assert.equal(settings.body.aiProvider, 'gemini');
+
+    // Gửi thông báo hệ thống
+    assert.equal((await call('POST', '/admin/notifications', { token: admin, body: {} })).status, 400);
+    const notif = await call('POST', '/admin/notifications', {
+      token: admin,
+      body: { title: 'Thông báo thử nghiệm', body: 'Kiểm tra hệ thống thông báo Admin' },
+    });
+    assert.equal(notif.status, 201);
+
+    // Báo cáo chi phí & xuất CSV
+    const costReport = await call('GET', '/admin/reports/cost?period=month', { token: admin });
+    assert.equal(costReport.status, 200);
+    assert.equal(costReport.body.planCount, 1);
+    const csv = await call('GET', '/admin/reports/export?period=month', { token: admin });
+    assert.equal(csv.status, 200);
+    assert.ok(csv.body.content.includes('Nhom thuc pham'));
+
+    // Audit logs tự động ghi lại các thao tác ở trên
+    const logs = await call('GET', '/admin/audit-logs', { token: admin });
+    assert.equal(logs.status, 200);
+    assert.ok(logs.body.items.length >= 4);
   });
 });

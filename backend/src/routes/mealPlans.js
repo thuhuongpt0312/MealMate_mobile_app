@@ -44,7 +44,15 @@ router.post('/', (req, res) => {
     throw new HttpError(400, 'startDate phải có dạng YYYY-MM-DD');
   }
 
-  const generated = generateWeeklyPlan({ recipes: store.listRecipes(), servings, avoid: prefs.avoid, startDate, days });
+  const existingCount = store.listMealPlans(req.user.id).length;
+  const generated = generateWeeklyPlan({
+    recipes: store.listRecipes(),
+    servings,
+    avoid: prefs.avoid,
+    startDate,
+    days,
+    offset: existingCount * days,
+  });
   if (!generated.days[0].meals.length) throw new HttpError(422, 'Không còn món phù hợp với danh sách món cần tránh');
 
   const plan = store.addMealPlan({
@@ -103,9 +111,10 @@ router.post('/:id/shopping-list', (req, res) => {
 
 // Tick "đã mua"
 router.patch('/:id/shopping-list/:itemId', (req, res) => {
-  const { item } = findShoppingItem(req);
+  const { plan, items, item } = findShoppingItem(req);
   if (typeof req.body?.bought !== 'boolean') throw new HttpError(400, 'bought phải là true/false');
   item.bought = req.body.bought;
+  store.setShoppingList(plan.id, items);
   res.json(item);
 });
 

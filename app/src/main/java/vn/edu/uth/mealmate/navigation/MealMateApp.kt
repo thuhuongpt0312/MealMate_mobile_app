@@ -29,6 +29,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import vn.edu.uth.mealmate.data.session.SessionManager
+import vn.edu.uth.mealmate.ui.screens.admin.AdminScreen
 import vn.edu.uth.mealmate.ui.screens.auth.RegisterScreen
 import vn.edu.uth.mealmate.ui.screens.favorites.FavoritesScreen
 import vn.edu.uth.mealmate.ui.screens.history.HistoryScreen
@@ -60,10 +61,20 @@ private val tabs = listOf(
 )
 
 private fun NavHostController.goToTab(route: String) {
+    if (currentDestination?.route == route) return
+    if (route == Routes.HOME) {
+        val popped = popBackStack(Routes.HOME, inclusive = false)
+        if (!popped) {
+            navigate(Routes.HOME) {
+                popUpTo(graph.id) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+        return
+    }
     navigate(route) {
-        popUpTo(Routes.HOME) { saveState = true }
+        popUpTo(Routes.HOME) { inclusive = false }
         launchSingleTop = true
-        restoreState = true
     }
 }
 
@@ -73,15 +84,28 @@ fun MealMateApp() {
     val current = nav.currentBackStackEntryAsState().value?.destination?.route
     val showBottomBar = tabs.any { it.route == current }
 
-    // Đã đăng nhập từ lần trước thì vào thẳng Trang chủ
-    val startDestination = remember { if (SessionManager.isLoggedIn) Routes.HOME else Routes.ONBOARDING }
+    // Đã đăng nhập từ lần trước: nếu là Admin thì vào thẳng Bảng điều khiển Quản trị, còn User vào Trang chủ
+    val startDestination = remember {
+        when {
+            !SessionManager.isLoggedIn -> Routes.ONBOARDING
+            SessionManager.isAdmin -> Routes.ADMIN
+            else -> Routes.HOME
+        }
+    }
 
     // Đăng xuất hoặc token hết hạn (401) → quay về màn đăng nhập, xóa toàn bộ back stack
     val token by SessionManager.token.collectAsState()
+    val savedRole by SessionManager.role.collectAsState()
     var wasLoggedIn by remember { mutableStateOf(token != null) }
     LaunchedEffect(token) {
         if (token == null && wasLoggedIn) {
             nav.navigate(Routes.REGISTER) { popUpTo(nav.graph.id) { inclusive = true } }
+        } else if (token != null && savedRole == null) {
+            vn.edu.uth.mealmate.data.repository.MealMateRepository.instance.getMe().onSuccess { user ->
+                if (user.role == "admin") {
+                    nav.navigate(Routes.ADMIN) { popUpTo(nav.graph.id) { inclusive = true } }
+                }
+            }
         }
         wasLoggedIn = token != null
     }
@@ -116,8 +140,11 @@ fun MealMateApp() {
             composable(Routes.REGISTER) {
                 RegisterScreen(
                     onRegister = { nav.navigate(Routes.SETUP) },
-                    // Tài khoản cũ đã có tùy chọn, vào thẳng Trang chủ
-                    onLogin = { nav.navigate(Routes.HOME) { popUpTo(nav.graph.id) { inclusive = true } } },
+                    // Tài khoản Admin tự động vào Bảng điều khiển Quản trị, tài khoản thường vào Trang chủ
+                    onLogin = { user ->
+                        val target = if (user.role == "admin") Routes.ADMIN else Routes.HOME
+                        nav.navigate(target) { popUpTo(nav.graph.id) { inclusive = true } }
+                    },
                 )
             }
             composable(Routes.SETUP) {
@@ -164,7 +191,7 @@ fun MealMateApp() {
                 GeneratingScreen(
                     days = entry.arguments?.getInt("days") ?: 7,
                     servings = entry.arguments?.getInt("servings")?.takeIf { it > 0 },
-                    onDone = { nav.navigate(Routes.MEAL_PLAN) { popUpTo(Routes.HOME) } },
+                    onDone = { nav.goToTab(Routes.MEAL_PLAN) },
                     onBack = { nav.popBackStack() },
                 )
             }
@@ -231,7 +258,7 @@ fun MealMateApp() {
                 NotificationMockupScreen(onBack = { nav.popBackStack() })
             }
 
-            // --- Thống kê, tài khoản ---
+            // --- Thống kê, tài khoản, quản trị ---
             composable(Routes.COST_STATS) { CostStatsScreen(onBack = { nav.popBackStack() }) }
             composable(Routes.PROFILE) {
                 ProfileScreen(
@@ -239,9 +266,23 @@ fun MealMateApp() {
                     onCostStats = { nav.navigate(Routes.COST_STATS) },
                     onImageCredits = { nav.navigate(Routes.IMAGE_CREDITS) },
                     onEditPreferences = { nav.navigate(Routes.SETUP) },
+                    onOpenAdmin = { nav.navigate(Routes.ADMIN) },
                 )
             }
             composable(Routes.IMAGE_CREDITS) { ImageCreditsScreen(onBack = { nav.popBackStack() }) }
+            composable(Routes.ADMIN) {
+                AdminScreen(
+                    onSwitchToUserApp = {
+                        nav.navigate(Routes.HOME) {
+                            popUpTo(Routes.ADMIN) { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    },
+                    onLoggedOut = {
+                        nav.navigate(Routes.REGISTER) { popUpTo(nav.graph.id) { inclusive = true } }
+                    },
+                )
+            }
         }
     }
 }

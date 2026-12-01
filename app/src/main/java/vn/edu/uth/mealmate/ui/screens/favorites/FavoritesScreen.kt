@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.components.LoadingView
+import vn.edu.uth.mealmate.ui.components.MealThumbnail
 import vn.edu.uth.mealmate.ui.components.MessageView
 import vn.edu.uth.mealmate.ui.theme.AppColors
 import vn.edu.uth.mealmate.util.MealImages
@@ -99,8 +100,9 @@ fun FavoritesScreen(
                 ) {
                     Column {
                         // Food Image
-                        Image(
-                            painter = painterResource(MealImages.forMeal(meal.id)),
+                        MealThumbnail(
+                            mealId = meal.id,
+                            imageUrl = meal.imageUrl,
                             contentDescription = meal.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
