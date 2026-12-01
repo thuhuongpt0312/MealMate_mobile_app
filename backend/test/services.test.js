@@ -30,8 +30,24 @@ describe('buildShoppingList', () => {
     assert.deepEqual(list, []);
   });
 
-  it('khác đơn vị thì không trừ', () => {
-    const list = buildShoppingList([meal('a')], 1, [{ name: 'Gạo thơm', amount: 1, unit: 'kg' }]);
+  it('khác loại đơn vị thì không trừ', () => {
+    const list = buildShoppingList([meal('a')], 1, [{ name: 'Gạo thơm', amount: 1, unit: 'túi' }]);
+    assert.equal(list[0].amount, 100);
+  });
+
+  it('quy đổi kg sang g khi trừ tủ bếp', () => {
+    assert.deepEqual(buildShoppingList([meal('a')], 1, [{ name: 'Gạo thơm', amount: 1, unit: 'kg' }]), []);
+    const list = buildShoppingList([meal('a')], 3, [{ name: 'Gạo thơm', amount: 0.25, unit: 'kg' }]);
+    assert.equal(list[0].amount, 50);
+  });
+
+  it('cộng dồn các dòng tủ bếp trùng tên', () => {
+    const pantry = [{ name: 'Gạo thơm', amount: 150, unit: 'g' }, { name: 'gạo thơm', amount: 150, unit: 'G' }];
+    assert.deepEqual(buildShoppingList([meal('a')], 3, pantry), []);
+  });
+
+  it('tắt trừ tủ bếp thì mua đủ', () => {
+    const list = buildShoppingList([meal('a')], 1, [{ name: 'Gạo thơm', amount: 1000, unit: 'g' }], { deductPantry: false });
     assert.equal(list[0].amount, 100);
   });
 });
@@ -67,6 +83,21 @@ describe('generateWeeklyPlan', () => {
     const plan = generateWeeklyPlan({ recipes: baseSeedRecipes(), servings: 1, avoid: ['thịt heo'], startDate: '2026-10-26' });
     assert.ok(plan.days.every((d) => !d.meals.includes('bun-thit-nuong')));
     assert.equal(plan.days[0].meals.length, 3);
+  });
+
+  it('bám ngân sách: đổi sang món rẻ hơn khi vượt', () => {
+    const recipes = seedRecipes();
+    const free = generateWeeklyPlan({ recipes, servings: 2, startDate: '2026-10-26' });
+    const capped = generateWeeklyPlan({ recipes, servings: 2, startDate: '2026-10-26', budget: free.totalCost * 0.8 });
+    assert.ok(capped.totalCost < free.totalCost);
+  });
+
+  it('ưu tiên món ít calo khi mục tiêu giảm cân', () => {
+    const recipes = seedRecipes();
+    const kcal = (plan) => plan.days.flatMap((d) => d.meals).reduce((sum, id) => sum + recipes.find((r) => r.id === id).calories, 0);
+    const lose = generateWeeklyPlan({ recipes, servings: 1, startDate: '2026-10-26', goal: 'Giảm cân lành mạnh' });
+    const gain = generateWeeklyPlan({ recipes, servings: 1, startDate: '2026-10-26', goal: 'Tăng cơ' });
+    assert.ok(kcal(lose) < kcal(gain));
   });
 
   it('bỏ món chưa được duyệt', () => {

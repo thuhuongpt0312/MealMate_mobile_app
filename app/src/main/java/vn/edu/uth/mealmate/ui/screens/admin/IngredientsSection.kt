@@ -73,7 +73,7 @@ fun IngredientsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Kho Nguyên Liệu (${uiState.ingredients.size})",
+                        text = "Kho Nguyên Liệu (${uiState.ingredients.size}/${uiState.ingredientTotal})",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1C1917),
@@ -205,6 +205,10 @@ fun IngredientsSection(
                     }
                 }
             }
+        }
+
+        if (uiState.ingredients.size < uiState.ingredientTotal) {
+            item { LoadMoreButton(uiState.ingredients.size, uiState.ingredientTotal, vm::loadMoreIngredients) }
         }
     }
 

@@ -55,7 +55,14 @@ class PantryViewModel(
         viewModelScope.launch {
             repository.addPantryItem(name.trim(), amount!!, unit.trim())
                 .onSuccess { item ->
-                    _uiState.update { if (it is PantryUiState.Success) it.copy(items = it.items + item, saving = false) else it }
+                    // Server có thể cộng dồn vào dòng cũ (200 + merged:true) nên tải lại cả danh sách
+                    val note = if (item.merged == true) "Đã cộng thêm vào ${item.name}" else null
+                    val fresh = repository.getPantry().getOrNull()
+                    _uiState.update { st ->
+                        if (st !is PantryUiState.Success) return@update st
+                        val items = fresh ?: if (item.merged == true) st.items.map { if (it.id == item.id) item else it } else st.items + item
+                        st.copy(items = items, saving = false, message = note)
+                    }
                     onSuccess()
                 }
                 .onFailure { error ->

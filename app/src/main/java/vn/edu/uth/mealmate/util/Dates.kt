@@ -53,3 +53,14 @@ fun greeting(hour: Int): String = when (hour) {
 /** Vị trí của hôm nay trong danh sách ngày của thực đơn, không có thì chọn ngày đầu tiên. */
 fun indexOfToday(dates: List<LocalDate?>, today: LocalDate = LocalDate.now()): Int =
     dates.indexOf(today).coerceAtLeast(0)
+
+/** Ngày tạo từ API (ISO-8601, ví dụ "2026-12-01T10:00:00.000Z") → "01/12/2026" theo giờ máy; sai định dạng thì null. */
+fun formatCreatedDate(iso: String?): String? {
+    if (iso.isNullOrBlank()) return null
+    return try {
+        val date = java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDate()
+        "%02d/%02d/%d".format(date.dayOfMonth, date.monthValue, date.year)
+    } catch (_: Exception) {
+        parseApiDate(iso.take(10))?.let { "%02d/%02d/%d".format(it.dayOfMonth, it.monthValue, it.year) }
+    }
+}

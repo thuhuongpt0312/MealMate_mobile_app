@@ -27,6 +27,7 @@ fun RecipeDto.toDomain(): Meal = Meal(
     calories = calories,
     ingredients = ingredients.map { it.toDomain() },
     imageUrl = imageUrl,
+    available = available != false,
 )
 
 fun PantryItemDto.toDomain(): PantryItem = PantryItem(
@@ -44,27 +45,37 @@ fun ShoppingItemDto.toDomain(): ShoppingItem = ShoppingItem(
     bought = bought,
 )
 
+const val NETWORK_ERROR_MESSAGE = "Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại."
+
+/** Kết quả đọc lỗi: câu thông báo cho người dùng + mã HTTP + `code` trong body (nếu có). */
+data class ParsedError(val message: String, val httpCode: Int? = null, val code: String? = null)
+
 /**
  * Xử lý lỗi trả về từ API backend theo quy ước:
- * - 400 / 401 / 403 / 404 / 409 / 422: JSON { "error": "thông báo tiếng Việt", "details": ... }
- * - IOException: Lỗi mạng hoặc server chưa bật
+ * JSON { "error": "thông báo tiếng Việt", "code": "MÃ"?, "details": ... }
+ * IOException: lỗi mạng hoặc server chưa bật.
+ * Body lỗi chỉ đọc được một lần nên hàm này đọc một lần và trả cả message lẫn code.
  */
-fun Throwable.toUserErrorMessage(): String {
+fun Throwable.parseError(): ParsedError {
     return when (this) {
         is HttpException -> {
-            try {
+            val http = code()
+            val json = runCatching {
                 val body = response()?.errorBody()?.string()
-                if (!body.isNullOrBlank()) {
-                    val json = JSONObject(body)
-                    json.optString("error", "Lỗi phản hồi từ máy chủ (${code()})")
-                } else {
-                    "Lỗi phản hồi từ máy chủ (${code()})"
-                }
-            } catch (_: Exception) {
-                "Lỗi phản hồi từ máy chủ (${code()})"
+                if (body.isNullOrBlank()) null else JSONObject(body)
+            }.getOrNull()
+            val code = json?.optString("code")?.ifBlank { null }
+            val message = when {
+                code == "MAINTENANCE" || http == 503 ->
+                    "Hệ thống đang bảo trì, tạm thời chưa tạo được thực đơn. Vui lòng thử lại sau."
+                code == "ACCOUNT_LOCKED" -> "Tài khoản đã bị khóa"
+                else -> json?.optString("error")?.ifBlank { null } ?: "Lỗi phản hồi từ máy chủ ($http)"
             }
+            ParsedError(message, http, code)
         }
-        is IOException -> "Không thể kết nối đến máy chủ. Kiểm tra backend đang chạy ở ${ApiClient.BASE_URL.removeSuffix("api/")}"
-        else -> message ?: "Đã xảy ra lỗi không xác định"
+        is IOException -> ParsedError(NETWORK_ERROR_MESSAGE)
+        else -> ParsedError(message ?: "Đã xảy ra lỗi không xác định")
     }
 }
+
+fun Throwable.toUserErrorMessage(): String = parseError().message

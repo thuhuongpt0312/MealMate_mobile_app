@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -37,8 +37,17 @@ function createState() {
 
 function loadPersistedState() {
   if (IS_TEST || !existsSync(DB_PATH)) return createState();
+  let raw;
   try {
-    const raw = JSON.parse(readFileSync(DB_PATH, 'utf8'));
+    raw = JSON.parse(readFileSync(DB_PATH, 'utf8'));
+  } catch (err) {
+    // File hỏng: giữ lại bản sao để khôi phục thủ công thay vì âm thầm ghi đè mất dữ liệu
+    const backup = DB_PATH.replace(/\.json$/, `.corrupt-${Date.now()}.json`);
+    try { copyFileSync(DB_PATH, backup); } catch { /* bỏ qua */ }
+    console.error(`Không đọc được ${DB_PATH} (${err.message}). Đã sao lưu sang ${backup} và khởi tạo dữ liệu mới.`);
+    return createState();
+  }
+  {
     const fresh = createState();
     return {
       users: Array.isArray(raw.users) ? raw.users : fresh.users,
@@ -53,8 +62,6 @@ function loadPersistedState() {
       notifications: Array.isArray(raw.notifications) ? raw.notifications : fresh.notifications,
       auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
     };
-  } catch {
-    return createState();
   }
 }
 
@@ -77,7 +84,10 @@ function persist() {
       notifications: state.notifications,
       auditLogs: state.auditLogs,
     };
-    writeFileSync(DB_PATH, JSON.stringify(serialized, null, 2), 'utf8');
+    // Ghi ra file tạm rồi đổi tên: nếu tiến trình chết giữa chừng thì db.json cũ vẫn nguyên vẹn
+    const tmp = `${DB_PATH}.tmp`;
+    writeFileSync(tmp, JSON.stringify(serialized, null, 2), 'utf8');
+    renameSync(tmp, DB_PATH);
   } catch (err) {
     console.error('Không thể lưu dữ liệu xuống ổ cứng:', err.message);
   }
@@ -114,6 +124,15 @@ export const store = {
     persist();
     return user;
   },
+  /** Ghi nhận lần hoạt động gần nhất (dùng cho báo cáo tỉ lệ quay lại). Chỉ lưu đĩa tối đa 10 phút/lần mỗi user. */
+  touchUser(id) {
+    const user = state.users.find((u) => u.id === id);
+    if (!user) return;
+    const now = Date.now();
+    if (user.lastSeenAt && now - Date.parse(user.lastSeenAt) < 10 * 60_000) return;
+    user.lastSeenAt = new Date(now).toISOString();
+    persist();
+  },
   updateUser(id, patch) {
     const user = state.users.find((u) => u.id === id);
     if (user) {
@@ -141,7 +160,10 @@ export const store = {
     state.preferences.set(userId, prefs);
     persist();
   },
-  getPantry: (userId) => state.pantry.get(userId) ?? [],
+  getPantry: (userId) => {
+    if (!state.pantry.has(userId)) state.pantry.set(userId, []);
+    return state.pantry.get(userId);
+  },
   setPantry(userId, items) {
     state.pantry.set(userId, items);
     persist();
@@ -202,6 +224,15 @@ export const store = {
     state.mealPlans.push(plan);
     persist();
     return plan;
+  },
+  findMealPlanByRequestId: (userId, requestId) => state.mealPlans.find((p) => p.userId === userId && p.requestId === requestId),
+  deleteMealPlan(id) {
+    const before = state.mealPlans.length;
+    state.mealPlans = state.mealPlans.filter((p) => p.id !== id);
+    state.shoppingLists.delete(id);
+    const deleted = state.mealPlans.length < before;
+    if (deleted) persist();
+    return deleted;
   },
   getShoppingList: (planId) => state.shoppingLists.get(planId),
   setShoppingList(planId, items) {

@@ -31,9 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.theme.AppColors
+import vn.edu.uth.mealmate.util.formatFullDate
 
 /**
- * S13b · Mẫu thông báo (Màn hình khóa / Banner mô phỏng theo Figma S13b_MauThongBao)
+ * Mẫu thông báo (màn hình khóa / banner mô phỏng).
  */
 @Composable
 fun NotificationMockupScreen(onBack: () -> Unit = {}) {
@@ -52,7 +53,7 @@ fun NotificationMockupScreen(onBack: () -> Unit = {}) {
             .padding(horizontal = 20.dp),
     ) {
         HeaderBar(
-            title = "S13b_MauThongBao",
+            title = "Mẫu thông báo",
             subtitle = "Mẫu thông báo trên màn hình khóa",
             onBack = onBack,
         )
@@ -73,7 +74,7 @@ fun NotificationMockupScreen(onBack: () -> Unit = {}) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Thứ Ba, 12/03",
+                text = formatFullDate(java.time.LocalDate.now()),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xFF4A5D4B),

@@ -24,10 +24,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,8 +47,8 @@ fun CreatePlanScreen(
     onCreate: (days: Int, servings: Int) -> Unit = { _, _ -> },
     vm: CreatePlanViewModel = viewModel(),
 ) {
-    var selectedDays by remember { mutableIntStateOf(7) }
-    val state by vm.uiState.collectAsState()
+    var selectedDays by rememberSaveable { mutableIntStateOf(7) }
+    val state by vm.uiState.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -144,11 +144,11 @@ fun CreatePlanScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Số người ăn", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AppColors.Ink, modifier = Modifier.weight(1f))
-            IconButton(onClick = { vm.changeServings(-1) }, enabled = state.servings > CreatePlanViewModel.MIN_SERVINGS) {
+            IconButton(onClick = { vm.changeServings(-1) }, enabled = state.servings > CreatePlanViewModel.MIN_SERVINGS && !state.loading) {
                 Icon(Icons.Filled.Remove, contentDescription = "Bớt một người", tint = AppColors.Ink)
             }
             Text("${state.servings}", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
-            IconButton(onClick = { vm.changeServings(1) }, enabled = state.servings < CreatePlanViewModel.MAX_SERVINGS) {
+            IconButton(onClick = { vm.changeServings(1) }, enabled = state.servings < state.maxServings && !state.loading) {
                 Icon(Icons.Filled.Add, contentDescription = "Thêm một người", tint = AppColors.Ink)
             }
         }
@@ -191,9 +191,20 @@ fun CreatePlanScreen(
 
         Spacer(Modifier.weight(1f))
 
+        state.loadError?.let { error ->
+            Text(
+                text = "$error · Không tải được tùy chọn của bạn nên chưa thể tạo thực đơn.",
+                fontSize = 13.sp,
+                color = AppColors.Orange,
+            )
+            Spacer(Modifier.height(10.dp))
+            PrimaryButton(label = "Thử lại", onClick = vm::load, showArrow = false)
+            return@Column
+        }
+
         PrimaryButton(
-            label = "Tạo thực đơn",
-            onClick = { onCreate(selectedDays, state.servings) },
+            label = if (state.loading) "Đang tải…" else "Tạo thực đơn",
+            onClick = { if (!state.loading) onCreate(selectedDays, state.servings) },
         )
     }
 }

@@ -22,6 +22,7 @@
 | [04 – Cấu trúc code](docs/04-cau-truc-code.md) | Cây thư mục và công nghệ đề xuất |
 | [05 – Đối chiếu UI](docs/05-doi-chieu-ui.md) | Bảng đối chiếu Figma và app thật |
 | [Backend API](backend/README.md) | Server Node.js, API cho app và admin dashboard |
+| [Bản web](web/README.md) | Giao diện web cho người dùng và quản trị, chạy bằng Node.js |
 
 ## Chạy backend
 ```bash
@@ -29,6 +30,14 @@ cd backend
 npm install
 npm run dev   # http://localhost:3000, từ emulator gọi http://10.0.2.2:3000
 npm test      # test API và logic tạo thực đơn
+```
+
+## Chạy bản web
+Bản web (người dùng + quản trị) chạy bằng Node.js, dùng chung API và dữ liệu với backend. Chi tiết: [web/README.md](web/README.md).
+```bash
+cd web
+npm run setup   # cài thư viện cho backend (lần đầu)
+npm start       # http://localhost:8080
 ```
 
 ## Chạy app Android

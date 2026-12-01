@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.js';
 import healthRoutes from './routes/health.js';
 import mealPlanRoutes from './routes/mealPlans.js';
 import meRoutes from './routes/me.js';
+import metaRoutes from './routes/meta.js';
 import recipeRoutes from './routes/recipes.js';
 
 export function createApp() {
@@ -37,6 +38,7 @@ export function createApp() {
   app.use('/api/recipes', recipeRoutes);
   app.use('/api/meal-plans', mealPlanRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/meta', metaRoutes);
 
   app.use(notFound);
   app.use(errorHandler);

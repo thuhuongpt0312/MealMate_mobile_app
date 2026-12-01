@@ -2,8 +2,8 @@ package vn.edu.uth.mealmate.navigation
 
 object Routes {
     const val ONBOARDING = "onboarding"            // S01
-    const val REGISTER = "register"                // S02
-    const val SETUP = "setup"                      // S03
+    const val REGISTER = "register?login={login}"    // S02 (login=true: mở ở chế độ Đăng nhập)
+    const val SETUP = "setup?edit={edit}"            // S03 (edit=true: sửa tùy chọn từ màn Cá nhân)
     const val HOME = "home"                        // S04
     const val CREATE_PLAN = "create_plan"          // S05
     const val GENERATING = "generating?days={days}&servings={servings}" // S06
@@ -16,12 +16,15 @@ object Routes {
     const val HISTORY = "history"                  // S12b
     const val NOTIFICATIONS = "notifications"      // S13
     const val NOTIFICATION_SETTINGS = "notification_settings" // S14
-    const val NOTIFICATION_MOCKUP = "notification_mockup" // S13b
+    const val NOTIFICATION_MOCKUP = "notification_mockup" // Mẫu thông báo
     const val COST_STATS = "cost_stats"            // S15
     const val PROFILE = "profile"                  // S16
     const val IMAGE_CREDITS = "image_credits"      // Nguồn hình ảnh
     const val ADMIN = "admin"                      // Bảng điều khiển Quản trị
 
-    fun mealDetail(mealId: String, servings: Int = 1) = "meal_detail/$mealId?servings=$servings"
+    /** servings = 0: lấy số người trong tùy chọn cá nhân. */
+    fun mealDetail(mealId: String, servings: Int = 0) = "meal_detail/$mealId?servings=$servings"
+    fun register(login: Boolean = false) = "register?login=$login"
+    fun setup(edit: Boolean = false) = "setup?edit=$edit"
     fun generating(days: Int, servings: Int) = "generating?days=$days&servings=$servings"
 }

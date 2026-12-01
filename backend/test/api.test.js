@@ -223,7 +223,7 @@ describe('admin', () => {
     assert.equal(costReport.body.planCount, 1);
     const csv = await call('GET', '/admin/reports/export?period=month', { token: admin });
     assert.equal(csv.status, 200);
-    assert.ok(csv.body.content.includes('Nhom thuc pham'));
+    assert.ok(csv.body.content.includes('Nhóm thực phẩm'));
 
     // Audit logs tự động ghi lại các thao tác ở trên
     const logs = await call('GET', '/admin/audit-logs', { token: admin });

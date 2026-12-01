@@ -10,3 +10,6 @@
 app/build/
 *.apk
 *.log
+
+# Ảnh gốc tải từ Google Flow (đã nhập bằng tools/import-meal-photos.mjs)
+/meal-photos/

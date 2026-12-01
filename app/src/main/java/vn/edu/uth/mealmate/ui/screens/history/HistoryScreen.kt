@@ -24,8 +24,20 @@ import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import vn.edu.uth.mealmate.util.formatCreatedDate
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,10 +64,33 @@ fun HistoryScreen(
     onCreatePlan: () -> Unit = {},
     vm: HistoryViewModel = viewModel(),
 ) {
-    val uiState by vm.uiState.collectAsState()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
     val open: (MealPlanDto) -> Unit = { plan ->
         vm.openPlan(plan.id)
         onOpenPlan()
+    }
+    var deleting by remember { mutableStateOf<MealPlanDto?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val message = (uiState as? HistoryUiState.Success)?.message
+    LaunchedEffect(message) {
+        if (message != null) {
+            snackbar.showSnackbar(message)
+            vm.clearMessage()
+        }
+    }
+    deleting?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Xóa thực đơn?") },
+            text = { Text("${planTitle(plan)} (${formatDateRange(plan.startDate, plan.endDate)}) và danh sách mua sắm của nó sẽ bị xóa.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deletePlan(plan.id)
+                    deleting = null
+                }) { Text("Xóa", color = Color.Red) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Hủy") } },
+        )
     }
 
     Column(
@@ -97,16 +132,23 @@ fun HistoryScreen(
                     onAction = onCreatePlan,
                 )
             } else {
-                HistoryContent(state.plans, onOpen = open)
+                HistoryContent(state.plans, onOpen = open, onDelete = { deleting = it })
             }
         }
 
         Spacer(Modifier.height(24.dp))
+        SnackbarHost(snackbar)
     }
 }
 
+/** "Thực đơn 7 ngày · Ăn uống cân bằng" */
+private fun planTitle(plan: MealPlanDto): String =
+    "Thực đơn ${plan.days.size} ngày" + (plan.goal?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+
+private fun createdLine(plan: MealPlanDto): String? = formatCreatedDate(plan.createdAt)?.let { "Tạo ngày $it" }
+
 @Composable
-private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Unit) {
+private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Unit, onDelete: (MealPlanDto) -> Unit) {
     val latest = plans.first()
     val today = LocalDate.now()
     val isCurrent = parseApiDate(latest.startDate)?.let { !today.isBefore(it) } == true &&
@@ -133,24 +175,33 @@ private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Un
                 )
 
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(AppColors.GreenSoft)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (isCurrent) "TUẦN NÀY" else "GẦN NHẤT",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = AppColors.GreenDark,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(AppColors.GreenSoft)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = if (isCurrent) "TUẦN NÀY" else "GẦN NHẤT",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.GreenDark,
+                            )
+                        }
+                        IconButton(onClick = { onDelete(latest) }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Xóa thực đơn", tint = AppColors.Muted)
+                        }
                     }
 
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = "Tuần gia đình cân bằng",
+                        text = planTitle(latest),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.Ink,
@@ -161,6 +212,9 @@ private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Un
                         fontSize = 13.sp,
                         color = AppColors.Muted,
                     )
+                    createdLine(latest)?.let {
+                        Text(text = it, fontSize = 12.sp, color = AppColors.Muted)
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "${formatVnd(latest.totalCost)} · ${latest.days.sumOf { it.meals.size }} bữa",
@@ -186,8 +240,8 @@ private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Un
         Spacer(Modifier.height(12.dp))
 
         plans.drop(1).forEach { plan ->
-            val title = "Thực đơn ${formatDateRange(plan.startDate, plan.endDate)}"
-            val cost = "${formatVnd(plan.totalCost)} · ${plan.servings} người"
+            val title = "${planTitle(plan)} · ${formatDateRange(plan.startDate, plan.endDate)}"
+            val cost = "${formatVnd(plan.totalCost)} · ${plan.servings} người" + (createdLine(plan)?.let { " · $it" } ?: "")
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,11 +287,9 @@ private fun HistoryContent(plans: List<MealPlanDto>, onOpen: (MealPlanDto) -> Un
                         )
                     }
 
-                    Icon(
-                        imageVector = Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = AppColors.Muted,
-                    )
+                    IconButton(onClick = { onDelete(plan) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Xóa thực đơn", tint = AppColors.Muted)
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

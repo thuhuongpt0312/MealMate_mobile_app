@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.edu.uth.mealmate.data.remote.PreferencesDto
 import vn.edu.uth.mealmate.data.remote.UserDto
@@ -38,6 +39,20 @@ class ProfileViewModel(
                     _uiState.value = ProfileUiState.Success(user, prefs)
                 }
                 .onFailure { _uiState.value = ProfileUiState.Error(it.message.orEmpty()) }
+        }
+    }
+
+    /** Đổi tên hiển thị (PATCH /api/me/profile). [onResult] nhận null nếu thành công, hoặc câu báo lỗi. */
+    fun updateName(name: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            repository.updateProfileName(name.trim())
+                .onSuccess { user ->
+                    _uiState.update { st ->
+                        if (st is ProfileUiState.Success) st.copy(user = user) else st
+                    }
+                    onResult(null)
+                }
+                .onFailure { onResult(it.message.orEmpty()) }
         }
     }
 

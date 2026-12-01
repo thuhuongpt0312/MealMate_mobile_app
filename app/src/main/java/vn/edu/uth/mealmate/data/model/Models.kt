@@ -33,6 +33,8 @@ data class Meal(
     val calories: Int,
     val ingredients: List<Ingredient>,
     val imageUrl: String? = null,
+    /** false = món đã ngừng phục vụ nhưng vẫn nằm trong thực đơn cũ. */
+    val available: Boolean = true,
 )
 
 /** Nguyên liệu đang có trong tủ bếp (S10). */

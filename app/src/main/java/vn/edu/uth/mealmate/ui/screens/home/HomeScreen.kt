@@ -36,7 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +74,7 @@ fun HomeScreen(
     onOpenMeal: (mealId: String, servings: Int) -> Unit = { _, _ -> },
     vm: HomeViewModel = viewModel(),
 ) {
-    val state by vm.uiState.collectAsState()
+    val state by vm.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.load() }
     val plan = state.plan
     val nextMeal = state.nextMeal
@@ -186,9 +186,11 @@ fun HomeScreen(
 
                     Text(
                         text = buildString {
-                            append("7 ngày")
-                            state.servings?.let { append(" · $it người") }
-                            state.weeklyBudget?.let { append(" · ngân sách ${formatVnd(it)}") }
+                            val parts = mutableListOf<String>()
+                            plan?.let { parts += "${it.days.size} ngày" }
+                            state.servings?.let { parts += "$it người" }
+                            state.weeklyBudget?.let { parts += "ngân sách ${formatVnd(it)}" }
+                            append(parts.joinToString(" · "))
                         },
                         fontSize = 13.sp,
                         color = Color.White.copy(alpha = 0.8f),
@@ -336,7 +338,7 @@ fun HomeScreen(
 
         // --- Chi tiêu tuần này ---
         Text(
-            text = "Chi tiêu tuần này",
+            text = "Chi phí thực đơn",
             fontSize = 13.sp,
             color = AppColors.Muted,
             fontWeight = FontWeight.Medium,
@@ -368,6 +370,24 @@ fun HomeScreen(
                 text = if (overBudget) "Vượt ngân sách ${formatVnd(spent - state.weeklyBudget!!)}" else "$percent% ngân sách ${formatVnd(state.weeklyBudget!!)}",
                 fontSize = 12.sp,
                 color = if (overBudget) AppColors.Orange else AppColors.Muted,
+            )
+        }
+
+        if (state.remaining != null && plan != null) {
+            Text(
+                text = "Cần mua thêm ${formatVnd(state.remaining!!)}",
+                fontSize = 12.sp,
+                color = AppColors.Muted,
+            )
+        }
+        // Lỗi tải thông tin (tên, tùy chọn, thực đơn) hiển thị thay vì nuốt im lặng
+        if (state.error != null && plan != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "${state.error} · Chạm để thử lại",
+                fontSize = 12.sp,
+                color = AppColors.Orange,
+                modifier = Modifier.clickable { vm.load() },
             )
         }
 

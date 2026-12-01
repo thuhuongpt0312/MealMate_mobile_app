@@ -60,7 +60,7 @@ fun UsersSection(
     ) {
         item {
             Text(
-                text = "Quản Lý Tài Khoản (${uiState.users.size})",
+                text = "Quản Lý Tài Khoản (${uiState.users.size}/${uiState.userTotal})",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF1C1917),
@@ -146,6 +146,10 @@ fun UsersSection(
                 onToggleLock = { vm.toggleUserLock(user) },
                 onToggleRole = { vm.toggleUserRole(user) },
             )
+        }
+
+        if (uiState.users.size < uiState.userTotal) {
+            item { LoadMoreButton(uiState.users.size, uiState.userTotal, vm::loadMoreUsers) }
         }
     }
 

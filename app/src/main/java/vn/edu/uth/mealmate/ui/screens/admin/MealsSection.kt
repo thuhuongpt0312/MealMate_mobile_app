@@ -90,7 +90,7 @@ fun MealsSection(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Quản Lý Công Thức (${uiState.recipes.size})",
+                        text = "Quản Lý Công Thức (${uiState.recipes.size}/${uiState.recipeTotal})",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF1C1917),
@@ -209,6 +209,9 @@ fun MealsSection(
                     },
                     onDelete = { deletingRecipe = recipe },
                 )
+            }
+            if (uiState.recipes.size < uiState.recipeTotal) {
+                item { LoadMoreButton(uiState.recipes.size, uiState.recipeTotal, vm::loadMoreRecipes) }
             }
         }
     }
@@ -388,7 +391,7 @@ private fun RecipeEditorDialog(
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var customId by remember { mutableStateOf(initial?.id.orEmpty()) }
     var slot by remember { mutableStateOf(initial?.slot ?: "LUNCH") }
-    var status by remember { mutableStateOf(initial?.status ?: "published") }
+    var status by remember { mutableStateOf(initial?.status ?: "draft") }
     var minutes by remember { mutableStateOf((initial?.minutes ?: 20).toString()) }
     var calories by remember { mutableStateOf((initial?.calories ?: 450).toString()) }
     var pricePerServing by remember { mutableStateOf((initial?.pricePerServing ?: 35_000L).toString()) }
@@ -610,10 +613,12 @@ private fun RecipeEditorDialog(
                             val minVal = minutes.toIntOrNull() ?: 0
                             val calVal = calories.toIntOrNull() ?: 0
                             val priceVal = pricePerServing.toLongOrNull() ?: 0L
-                            val validIngs = ingredientRows.mapNotNull { r ->
+                            var badRow = -1
+                            val validIngs = ingredientRows.mapIndexedNotNull { i, r ->
                                 val amt = r.amount.toDoubleOrNull()
                                 val uPrice = r.unitPrice.toLongOrNull() ?: 0L
                                 if (r.name.isBlank() || r.unit.isBlank() || amt == null || amt <= 0) {
+                                    if (badRow < 0) badRow = i + 1
                                     null
                                 } else {
                                     IngredientDto(
@@ -628,6 +633,7 @@ private fun RecipeEditorDialog(
                             when {
                                 name.isBlank() -> formError = "Vui lòng nhập tên món ăn"
                                 minVal <= 0 || calVal <= 0 || priceVal <= 0 -> formError = "Thời gian, calo và giá phải lớn hơn 0"
+                                badRow > 0 -> formError = "Dòng nguyên liệu $badRow chưa hợp lệ: cần tên, đơn vị và số lượng lớn hơn 0"
                                 validIngs.isEmpty() -> formError = "Cần ít nhất 1 nguyên liệu hợp lệ"
                                 else -> onSave(
                                     SaveRecipeRequest(

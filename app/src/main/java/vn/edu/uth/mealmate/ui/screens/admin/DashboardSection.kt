@@ -87,7 +87,7 @@ fun DashboardSection(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "MealMate Control Center",
+                            text = "Trung tâm điều hành MealMate",
                             color = Color.White,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -125,7 +125,7 @@ fun DashboardSection(
                         icon = Icons.Outlined.People,
                         label = "Người dùng",
                         value = "${ov.users.total} tài khoản",
-                        sub = "+${ov.users.newLast7Days} mới • ${ov.users.locked} bị khóa",
+                        sub = "(không tính ${ov.users.admins} admin) • +${ov.users.newLast7Days} mới • ${ov.users.locked} bị khóa",
                         bgColor = Color(0xFFE8F5E9),
                         accentColor = Color(0xFF2E7D32),
                     )

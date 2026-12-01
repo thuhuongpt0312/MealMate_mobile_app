@@ -18,6 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.edu.uth.mealmate.data.local.NotificationPrefsStore
+import vn.edu.uth.mealmate.data.local.NotificationSettings
+import vn.edu.uth.mealmate.data.session.SessionManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,16 +43,20 @@ fun NotificationSettingsScreen(
     onBack: () -> Unit = {},
     onMockup: () -> Unit = {},
 ) {
-    var mealReminderOn by remember { mutableStateOf(true) }
-    var selectedMealLeadTime by remember { mutableIntStateOf(30) }
-
-    var marketReminderOn by remember { mutableStateOf(true) }
-
-    var budgetAlertOn by remember { mutableStateOf(true) }
-    var selectedBudgetThreshold by remember { mutableIntStateOf(85) }
-
-    var weeklySummaryOn by remember { mutableStateOf(true) }
-    var recipeSuggestionOn by remember { mutableStateOf(true) }
+    // Cài đặt lưu vào SharedPreferences theo tài khoản, mỗi lần đổi là lưu ngay
+    val userId by SessionManager.userId.collectAsStateWithLifecycle()
+    var settings by remember(userId) { mutableStateOf(NotificationPrefsStore.load(userId)) }
+    fun update(next: NotificationSettings) {
+        settings = next
+        NotificationPrefsStore.save(userId, next)
+    }
+    val mealReminderOn = settings.mealReminderOn
+    val selectedMealLeadTime = settings.mealLeadMinutes
+    val marketReminderOn = settings.marketReminderOn
+    val budgetAlertOn = settings.budgetAlertOn
+    val selectedBudgetThreshold = settings.budgetThreshold
+    val weeklySummaryOn = settings.weeklySummaryOn
+    val recipeSuggestionOn = settings.recipeSuggestionOn
 
     Column(
         modifier = Modifier
@@ -69,11 +77,11 @@ fun NotificationSettingsScreen(
             title = "Nhắc bữa ăn",
             subtitle = "Trước $selectedMealLeadTime phút",
             checked = mealReminderOn,
-            onCheckedChange = { mealReminderOn = it },
+            onCheckedChange = { update(settings.copy(mealReminderOn = it)) },
             chips = listOf(15, 30, 60),
             chipLabels = listOf("15", "30", "60 phút"),
             selectedChip = selectedMealLeadTime,
-            onChipSelect = { selectedMealLeadTime = it },
+            onChipSelect = { update(settings.copy(mealLeadMinutes = it)) },
         )
 
         Spacer(Modifier.height(12.dp))
@@ -83,7 +91,7 @@ fun NotificationSettingsScreen(
             title = "Nhắc đi chợ",
             subtitle = "Thứ Bảy · 08:00",
             checked = marketReminderOn,
-            onCheckedChange = { marketReminderOn = it },
+            onCheckedChange = { update(settings.copy(marketReminderOn = it)) },
         )
 
         Spacer(Modifier.height(12.dp))
@@ -93,11 +101,11 @@ fun NotificationSettingsScreen(
             title = "Cảnh báo ngân sách",
             subtitle = "Khi đạt $selectedBudgetThreshold%",
             checked = budgetAlertOn,
-            onCheckedChange = { budgetAlertOn = it },
+            onCheckedChange = { update(settings.copy(budgetAlertOn = it)) },
             chips = listOf(70, 85, 100),
             chipLabels = listOf("70%", "85%", "100%"),
             selectedChip = selectedBudgetThreshold,
-            onChipSelect = { selectedBudgetThreshold = it },
+            onChipSelect = { update(settings.copy(budgetThreshold = it)) },
         )
 
         Spacer(Modifier.height(12.dp))
@@ -107,7 +115,7 @@ fun NotificationSettingsScreen(
             title = "Tổng kết cuối tuần",
             subtitle = "Chủ Nhật",
             checked = weeklySummaryOn,
-            onCheckedChange = { weeklySummaryOn = it },
+            onCheckedChange = { update(settings.copy(weeklySummaryOn = it)) },
         )
 
         Spacer(Modifier.height(12.dp))
@@ -117,7 +125,7 @@ fun NotificationSettingsScreen(
             title = "Gợi ý món mới",
             subtitle = "Mỗi tuần",
             checked = recipeSuggestionOn,
-            onCheckedChange = { recipeSuggestionOn = it },
+            onCheckedChange = { update(settings.copy(recipeSuggestionOn = it)) },
         )
 
         Spacer(Modifier.height(20.dp))
@@ -167,7 +175,7 @@ fun NotificationSettingsScreen(
             horizontalArrangement = Arrangement.Center,
         ) {
             Text(
-                text = "Xem mẫu thông báo trên màn hình khóa (S13b)",
+                text = "Xem mẫu thông báo trên màn hình khóa",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AppColors.Green,

@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +66,7 @@ fun MealPlanScreen(
     onCreatePlan: () -> Unit = {},
     vm: MealPlanViewModel = viewModel(),
 ) {
-    val uiState by vm.uiState.collectAsState()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -166,7 +166,7 @@ private fun PlanContent(
                 if (budget != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = if (overBudget) "Vượt ngân sách ${formatVnd(budget)}" else "$percent% ngân sách ${formatVnd(budget)}",
+                        text = if (overBudget) "Vượt ngân sách ${formatVnd(plan.totalCost - budget)}" else "$percent% ngân sách ${formatVnd(budget)}",
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.8f),
                     )
@@ -252,7 +252,9 @@ private fun PlanContent(
             imageUrl = recipe?.imageUrl,
             slotName = recipe?.slot?.let { slot -> MealSlot.entries.find { it.name == slot }?.label }?.uppercase() ?: "MÓN ĂN",
             title = recipe?.name ?: mealId,
-            subtitle = recipe?.let { "${it.minutes} phút · ${formatVnd(it.pricePerServing)}/phần" }.orEmpty(),
+            subtitle = recipe?.let {
+                if (it.available == false) "Món đã ngừng phục vụ" else "${it.minutes} phút · ${formatVnd(it.pricePerServing)}/phần"
+            }.orEmpty(),
             onClick = { onOpenMeal(mealId, plan.servings) },
         )
         Spacer(Modifier.height(10.dp))

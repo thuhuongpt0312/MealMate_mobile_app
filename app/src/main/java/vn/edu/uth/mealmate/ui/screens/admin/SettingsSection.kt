@@ -121,7 +121,7 @@ fun SettingsSection(
 
                     Column {
                         Text(
-                            text = "Ngưỡng cảnh báo nguyên liệu sắp hết hạn: ${warningDays.toInt()} ngày",
+                            text = "Ngưỡng cảnh báo nguyên liệu sắp hết hạn: ${warningDays.toInt()} ngày (chưa áp dụng)",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -135,11 +135,17 @@ fun SettingsSection(
 
                     Text("Bộ tạo thực đơn (AI Engine)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val supported = serverSettings.supportedAiProviders ?: listOf("mock")
                         listOf("mock" to "Thuật toán nội bộ", "gemini" to "Google Gemini", "openai" to "OpenAI").forEach { (code, label) ->
                             FilterChip(
                                 selected = aiProvider == code,
                                 onClick = { aiProvider = code },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = {
+                                    Text(
+                                        if (code in supported) label else "$label (chưa hỗ trợ)",
+                                        fontSize = 11.sp,
+                                    )
+                                },
                             )
                         }
                     }
