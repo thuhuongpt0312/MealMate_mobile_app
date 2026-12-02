@@ -110,6 +110,9 @@ interface MealMateApi {
     @PUT("me/preferences")
     suspend fun updatePreferences(@Body body: PreferencesDto): PreferencesDto
 
+    @GET("me/notifications")
+    suspend fun myNotifications(): ListResponse<AdminNotificationDto>
+
     @GET("me/pantry")
     suspend fun pantry(): ListResponse<PantryItemDto>
 

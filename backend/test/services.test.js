@@ -63,10 +63,23 @@ describe('generateWeeklyPlan', () => {
     assert.equal(plan.totalCost, 117_000 * 2 * 3);
   });
 
-  it('bỏ món chứa nguyên liệu cần tránh', () => {
+  it('bỏ món chứa nguyên liệu cần tránh (bao gồm nhóm Hải sản, Thịt bò, Đồ cay)', () => {
     const plan = generateWeeklyPlan({ recipes: baseSeedRecipes(), servings: 1, avoid: ['thịt heo'], startDate: '2026-10-26' });
     assert.ok(plan.days.every((d) => !d.meals.includes('bun-thit-nuong')));
     assert.equal(plan.days[0].meals.length, 3);
+
+    const noSeafoodOrBeef = generateWeeklyPlan({
+      recipes: seedRecipes(),
+      servings: 2,
+      avoid: ['Hải sản', 'Thịt bò', 'Đồ cay'],
+      startDate: '2026-10-26',
+    });
+    const chosen = noSeafoodOrBeef.days.flatMap((d) => d.meals);
+    assert.ok(!chosen.includes('pho-bo-tai-nam'));
+    assert.ok(!chosen.includes('bun-bo-hue'));
+    assert.ok(!chosen.includes('mi-xao-hai-san'));
+    assert.ok(!chosen.includes('tom-rim-thit'));
+    assert.ok(!chosen.includes('ca-kho-to'));
   });
 
   it('bỏ món chưa được duyệt', () => {

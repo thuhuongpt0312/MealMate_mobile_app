@@ -8,6 +8,28 @@ export const MAX_DAYS_PER_PLAN = 7;
  * Xoay vòng các món đã duyệt theo từng bữa (kèm độ lệch `offset` để mỗi lần tạo thực đơn mới sẽ đổi bộ món mới),
  * đồng thời loại bỏ món chứa nguyên liệu người dùng cần tránh.
  */
+const AVOID_SYNONYMS = {
+  'hải sản': ['hải sản', 'tôm', 'cá ', ' cá', 'chả cá', 'mực', 'cua', 'nghêu', 'ốc', 'bạch tuộc', 'hàu'],
+  'thịt bò': ['thịt bò', 'thăn bò', 'nạm bò', 'bò bằm', 'bò tái', 'bò viên', 'bún bò', 'phở bò', 'bò kho', 'bò lúc lắc', 'bò xào'],
+  'thịt heo': ['thịt heo', 'heo', 'lợn', 'sườn non', 'sườn nướng', 'ba rọi', 'thịt bằm', 'chả lụa', 'thịt kho', 'thịt luộc'],
+  'đậu phộng': ['đậu phộng', 'lạc'],
+  'sữa': ['sữa', 'phô mai', 'bơ lạt'],
+  'đồ cay': ['đồ cay', 'cay', 'ớt', 'sa tế', 'kim chi'],
+};
+
+function expandAvoidWords(avoid) {
+  const expanded = new Set();
+  for (const raw of avoid) {
+    const w = String(raw).trim().toLowerCase();
+    if (!w) continue;
+    expanded.add(w);
+    for (const syn of AVOID_SYNONYMS[w] ?? []) {
+      expanded.add(syn);
+    }
+  }
+  return [...expanded];
+}
+
 export function generateWeeklyPlan({
   recipes,
   servings,
@@ -16,7 +38,7 @@ export function generateWeeklyPlan({
   days: dayCount = DAYS_PER_PLAN,
   offset = 0,
 }) {
-  const avoidWords = avoid.map((a) => a.trim().toLowerCase()).filter(Boolean);
+  const avoidWords = expandAvoidWords(avoid);
   const allowed = recipes.filter((r) => r.status === 'published' && !containsAvoided(r, avoidWords));
 
   const bySlot = Object.keys(MEAL_SLOTS).map((slot) => allowed.filter((r) => r.slot === slot));

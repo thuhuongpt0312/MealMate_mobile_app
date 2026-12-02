@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vn.edu.uth.mealmate.data.model.Meal
+import vn.edu.uth.mealmate.data.remote.AdminNotificationDto
 import vn.edu.uth.mealmate.data.remote.ApiClient
 import vn.edu.uth.mealmate.data.remote.BoughtRequest
 import vn.edu.uth.mealmate.data.remote.CreatePlanRequest
@@ -75,6 +76,8 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
     suspend fun getPreferences(): Result<PreferencesDto> = call { preferences() }
 
     suspend fun updatePreferences(prefs: PreferencesDto): Result<PreferencesDto> = call { updatePreferences(prefs) }
+
+    suspend fun getMyNotifications(): Result<List<AdminNotificationDto>> = call { myNotifications().items }
 
     // --- Tủ bếp ---
 
