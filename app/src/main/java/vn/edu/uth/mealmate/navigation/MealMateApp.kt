@@ -36,6 +36,8 @@ import vn.edu.uth.mealmate.ui.screens.auth.RegisterScreen
 import vn.edu.uth.mealmate.ui.screens.favorites.FavoritesScreen
 import vn.edu.uth.mealmate.ui.screens.history.HistoryScreen
 import vn.edu.uth.mealmate.ui.screens.home.HomeScreen
+import vn.edu.uth.mealmate.ui.screens.assistant.AssistantScreen
+import vn.edu.uth.mealmate.ui.screens.scan.ScanScreen
 import vn.edu.uth.mealmate.ui.screens.mealplan.MealDetailScreen
 import vn.edu.uth.mealmate.ui.screens.mealplan.MealPlanScreen
 import vn.edu.uth.mealmate.ui.screens.notifications.NotificationMockupScreen
@@ -193,7 +195,18 @@ fun MealMateApp() {
                     onCostStats = { nav.navigate(Routes.COST_STATS) },
                     onOpenWeek = { nav.goToTab(Routes.MEAL_PLAN) },
                     onOpenMeal = { mealId, servings -> nav.navigate(Routes.mealDetail(mealId, servings)) },
+                    onOpenAssistant = { nav.navigate(Routes.ASSISTANT) },
+                    onOpenScan = { nav.navigate(Routes.SCAN) },
                 )
+            }
+            composable(Routes.ASSISTANT) {
+                AssistantScreen(
+                    onBack = { nav.popBackStack() },
+                    onNavigate = { route -> if (tabs.any { it.route == route }) nav.goToTab(route) else nav.navigate(route) },
+                )
+            }
+            composable(Routes.SCAN) {
+                ScanScreen(onBack = { nav.popBackStack() }, onDone = { nav.popBackStack() })
             }
             composable(Routes.CREATE_PLAN) {
                 CreatePlanScreen(

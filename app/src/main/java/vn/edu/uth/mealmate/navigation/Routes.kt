@@ -20,6 +20,8 @@ object Routes {
     const val COST_STATS = "cost_stats"            // S15
     const val PROFILE = "profile"                  // S16
     const val IMAGE_CREDITS = "image_credits"      // Nguồn hình ảnh
+    const val ASSISTANT = "assistant"              // Trợ lý Gemini
+    const val SCAN = "scan"                        // Quét hóa đơn / ảnh đồ ăn
     const val ADMIN = "admin"                      // Bảng điều khiển Quản trị
 
     /** servings = 0: lấy số người trong tùy chọn cá nhân. */
