@@ -1,5 +1,6 @@
 package vn.edu.uth.mealmate.ui.screens.home
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoGraph
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Kitchen
 import androidx.compose.material.icons.outlined.PieChart
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,6 +76,8 @@ fun HomeScreen(
     onCostStats: () -> Unit = {},
     onOpenWeek: () -> Unit = {},
     onOpenMeal: (mealId: String, servings: Int) -> Unit = { _, _ -> },
+    onOpenAssistant: () -> Unit = {},
+    onOpenScan: () -> Unit = {},
     vm: HomeViewModel = viewModel(),
 ) {
     val state by vm.uiState.collectAsStateWithLifecycle()
@@ -81,6 +87,33 @@ fun HomeScreen(
     val spent = plan?.totalCost ?: 0L
     val percent = budgetPercent(spent, state.weeklyBudget)
     val overBudget = state.weeklyBudget != null && spent > state.weeklyBudget!!
+    val topSuggestion = if (nextMeal == null) state.suggestions.firstOrNull() else null
+    val topRecipes = topSuggestion?.recipes.orEmpty()
+    val topMain = topRecipes.firstOrNull { it.role != "RICE" } ?: topRecipes.firstOrNull()
+
+    val context = LocalContext.current
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            vm.messageShown()
+        }
+    }
+    if (state.showSuggestions && state.suggestions.isNotEmpty()) {
+        SuggestionsSheet(
+            slot = state.suggestSlot,
+            servings = state.servings ?: 2,
+            options = state.suggestions,
+            hasBasicSeasonings = state.hasBasicSeasonings,
+            choosingIndex = state.choosingIndex,
+            error = state.chooseError,
+            onChoose = vm::choose,
+            onViewRecipe = { id ->
+                vm.closeSuggestions()
+                onOpenMeal(id, state.servings ?: 2)
+            },
+            onDismiss = vm::closeSuggestions,
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -267,6 +300,7 @@ fun HomeScreen(
                 .clickable {
                     when {
                         nextMeal != null && plan != null -> onOpenMeal(nextMeal.id, plan.servings)
+                        topSuggestion != null -> vm.openSuggestions()
                         plan != null -> onOpenWeek()
                         else -> onCreatePlan()
                     }
@@ -279,9 +313,9 @@ fun HomeScreen(
             ) {
                 // Dish thumbnail
                 MealThumbnail(
-                    mealId = nextMeal?.id,
-                    imageUrl = nextMeal?.imageUrl,
-                    contentDescription = nextMeal?.name ?: "Món ăn",
+                    mealId = nextMeal?.id ?: topMain?.id,
+                    imageUrl = nextMeal?.imageUrl ?: topMain?.imageUrl,
+                    contentDescription = nextMeal?.name ?: topMain?.name ?: "Món ăn",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(54.dp)
@@ -294,6 +328,7 @@ fun HomeScreen(
                     Text(
                         text = when {
                             nextMeal != null -> MealSlot.entries.find { it.name == nextMeal.slot }?.label?.uppercase() ?: "HÔM NAY"
+                            topSuggestion != null -> "GỢI Ý ${state.suggestSlot.label.uppercase()}" + if (topSuggestion.ready == true) " · ĐỦ ĐỒ" else ""
                             state.loading -> "ĐANG TẢI"
                             else -> "HÔM NAY"
                         },
@@ -305,6 +340,7 @@ fun HomeScreen(
                     Text(
                         text = when {
                             nextMeal != null -> nextMeal.name
+                            topSuggestion != null -> comboName(topRecipes).ifBlank { "Mâm gợi ý" }
                             state.loading -> "…"
                             plan != null -> "Hôm nay không có trong thực đơn"
                             else -> "Bạn chưa có thực đơn"
@@ -317,6 +353,10 @@ fun HomeScreen(
                     Text(
                         text = when {
                             nextMeal != null -> "${nextMeal.minutes} phút · ${formatVnd(nextMeal.pricePerServing)}/phần"
+                            topSuggestion != null ->
+                                (if (topSuggestion.ready == true) "Nấu được ngay bằng đồ trong tủ"
+                                else "Mua thêm ${topSuggestion.toBuy.orEmpty().size} thứ" +
+                                    (topSuggestion.purchaseCost?.let { " · ~${formatVnd(it)}" } ?: "")) + " · Chạm để chọn"
                             plan != null -> "Xem thực đơn ${formatDateRange(plan.startDate, plan.endDate)}"
                             state.error != null -> state.error.orEmpty()
                             else -> "Chạm để tạo thực đơn tuần này"
@@ -412,7 +452,62 @@ fun HomeScreen(
             ShortcutItem(icon = Icons.Outlined.AutoGraph, label = "Thống kê", onClick = onCostStats)
         }
 
+        Spacer(Modifier.height(14.dp))
+
+        // --- Lối vào Trợ lý và Quét hóa đơn ---
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            EntryChip(
+                icon = Icons.Outlined.AutoAwesome,
+                label = "Trợ lý",
+                sub = "Hỏi gì cũng được",
+                onClick = onOpenAssistant,
+                modifier = Modifier.weight(1f),
+            )
+            EntryChip(
+                icon = Icons.Outlined.DocumentScanner,
+                label = "Quét hóa đơn",
+                sub = "Ghi nhanh đồ vừa mua",
+                onClick = onOpenScan,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
         Spacer(Modifier.height(30.dp))
+    }
+}
+
+@Composable
+private fun EntryChip(
+    icon: ImageVector,
+    label: String,
+    sub: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(AppColors.Surface)
+            .border(1.dp, AppColors.Line, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(CircleShape).background(AppColors.GreenSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = AppColors.Green, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+            Text(text = sub, fontSize = 11.sp, color = AppColors.Muted)
+        }
     }
 }
 

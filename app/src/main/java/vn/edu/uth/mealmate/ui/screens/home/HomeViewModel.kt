@@ -10,8 +10,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
+import vn.edu.uth.mealmate.data.remote.ChooseMealRequest
 import vn.edu.uth.mealmate.data.remote.RecipeDto
+import vn.edu.uth.mealmate.data.remote.SuggestApi
+import vn.edu.uth.mealmate.data.remote.SuggestRequest
+import vn.edu.uth.mealmate.data.remote.SuggestionDto
+import vn.edu.uth.mealmate.data.remote.toUserErrorMessage
+import vn.edu.uth.mealmate.util.formatVnd
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
+import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.domain.mealSlotForHour
 import vn.edu.uth.mealmate.util.parseApiDate
 
@@ -27,10 +34,23 @@ data class HomeUiState(
     /** Số tiền còn phải mua theo danh sách mua sắm, null nếu chưa có. */
     val remaining: Long? = null,
     val error: String? = null,
+    /** Bữa đang gợi ý (bữa phụ gộp vào bữa tối, giống web). */
+    val suggestSlot: MealSlot = MealSlot.DINNER,
+    /** Các phương án gợi ý từ tủ bếp, chỉ tải khi hôm nay chưa có món. */
+    val suggestions: List<SuggestionDto> = emptyList(),
+    val hasBasicSeasonings: Boolean = true,
+    val showSuggestions: Boolean = false,
+    /** Chỉ số phương án đang gửi lệnh chọn, null nếu không có. */
+    val choosingIndex: Int? = null,
+    /** Thông báo ngắn một lần (toast) sau khi chọn; màn hình đọc xong gọi [HomeViewModel.messageShown]. */
+    val message: String? = null,
+    /** Lỗi chọn món, hiện ngay trong bảng gợi ý. */
+    val chooseError: String? = null,
 )
 
 class HomeViewModel(
     private val repository: MealMateRepository = MealMateRepository.instance,
+    private val suggestApi: SuggestApi = SuggestApi.instance,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -50,16 +70,76 @@ class HomeViewModel(
             val meResult = me.await()
             val preferences = prefsResult.getOrNull()
             val remaining = activePlan?.let { repository.getShoppingList(it.id).getOrNull()?.remaining }
-            _uiState.value = HomeUiState(
+            val nextMeal = activePlan?.let(::nextMealToday)
+            _uiState.value = _uiState.value.copy(
                 loading = false,
                 remaining = remaining,
                 userName = meResult.getOrNull()?.name,
                 servings = preferences?.servings,
                 weeklyBudget = activePlan?.budget ?: preferences?.weeklyBudget,
                 plan = activePlan,
-                nextMeal = activePlan?.let(::nextMealToday),
+                nextMeal = nextMeal,
                 error = (planResult.exceptionOrNull() ?: meResult.exceptionOrNull() ?: prefsResult.exceptionOrNull())?.message,
+                suggestions = if (nextMeal == null) _uiState.value.suggestions else emptyList(),
             )
+            // Hôm nay chưa có món: gợi ý mâm từ đồ trong tủ cho thẻ "Thực đơn hôm nay"
+            if (nextMeal == null) loadSuggestions()
+        }
+    }
+
+    private suspend fun loadSuggestions() {
+        val slot = mealSlotForHour(LocalTime.now().hour).let { if (it == MealSlot.SNACK) MealSlot.DINNER else it }
+        val servings = _uiState.value.servings ?: 2
+        runCatching { suggestApi.suggestMeals(SuggestRequest(slot = slot.name, servings = servings, limit = 3)) }
+            .onSuccess { res ->
+                _uiState.value = _uiState.value.copy(
+                    suggestSlot = slot,
+                    suggestions = res.items.orEmpty().filter { !it.recipes.isNullOrEmpty() },
+                    hasBasicSeasonings = res.hasBasicSeasonings != false,
+                )
+            }
+            // Gợi ý chỉ là phần thêm: lỗi thì giữ thẻ mời tạo thực đơn, không báo lỗi to
+            .onFailure { _uiState.value = _uiState.value.copy(suggestSlot = slot, suggestions = emptyList()) }
+    }
+
+    fun openSuggestions() {
+        if (_uiState.value.suggestions.isNotEmpty()) {
+            _uiState.value = _uiState.value.copy(showSuggestions = true, chooseError = null)
+        }
+    }
+
+    fun closeSuggestions() {
+        if (_uiState.value.choosingIndex == null) {
+            _uiState.value = _uiState.value.copy(showSuggestions = false, chooseError = null)
+        }
+    }
+
+    fun messageShown() {
+        _uiState.value = _uiState.value.copy(message = null)
+    }
+
+    /** Chọn một phương án: ghi vào thực đơn hôm nay + danh sách đi chợ (giống nút trên web). */
+    fun choose(index: Int) {
+        val state = _uiState.value
+        val option = state.suggestions.getOrNull(index) ?: return
+        val dishes = option.dishes.orEmpty().ifEmpty { option.recipes.orEmpty().mapNotNull { it.id } }
+        if (state.choosingIndex != null || dishes.isEmpty()) return
+        _uiState.value = state.copy(choosingIndex = index, chooseError = null)
+        viewModelScope.launch {
+            runCatching {
+                suggestApi.chooseMeal(ChooseMealRequest(slot = state.suggestSlot.name, dishes = dishes, servings = state.servings ?: 2))
+            }.onSuccess { res ->
+                val toBuy = res.toBuy.orEmpty()
+                val message = if (toBuy.isNotEmpty()) {
+                    "Đã chọn. Cần mua ${toBuy.size} thứ (~${formatVnd(toBuy.sumOf { it.cost ?: 0L })}), đã ghi vào danh sách mua sắm."
+                } else {
+                    "Đã chọn. Đủ đồ trong tủ, nấu thôi!"
+                }
+                _uiState.value = _uiState.value.copy(choosingIndex = null, showSuggestions = false, message = message)
+                load()
+            }.onFailure { e ->
+                _uiState.value = _uiState.value.copy(choosingIndex = null, chooseError = e.toUserErrorMessage())
+            }
         }
     }
 
