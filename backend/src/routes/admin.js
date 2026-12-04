@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { FOOD_GROUPS, MEAL_SLOTS } from '../data/seed.js';
+import { FOOD_GROUPS, MEAL_SLOTS, RECIPE_ROLES, TASTES } from '../data/seed.js';
 import { newId, store } from '../data/store.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { dailyActivity, overview, popularRecipes, retention } from '../services/adminStats.js';
-import { fullIngredientCost } from '../services/shoppingListBuilder.js';
 import { publicUser } from '../services/auth.js';
+import { catalogIndex, publicRecipe, resolveLine } from '../services/recipeView.js';
 import { HttpError } from '../utils/http.js';
 import {
   isKeyOf, requireBoolean, requireFields, requireNumberInRange, requireText,
@@ -121,14 +121,35 @@ router.patch('/users/:id', (req, res) => {
 });
 
 // ---------- Công thức món ăn ----------
+/**
+ * Món mới nên dùng nguyên liệu chuẩn: { ingredientId, amount } (lượng cho 1 phần, theo đơn vị của catalog).
+ * Vẫn nhận dạng cũ { name, amount, unit, group, unitPrice } (app Android bản cũ): dòng nào khớp tên + đơn vị
+ * với catalog thì tự chuyển sang nguyên liệu chuẩn, còn lại giữ nguyên.
+ * Giá mỗi phần và calo được TÍNH từ catalog; pricePerServing/calories gửi lên chỉ dùng khi thiếu dữ liệu.
+ */
 function validateRecipe(body, { partial }) {
-  if (!partial) requireFields(body, ['id', 'name', 'slot', 'minutes', 'pricePerServing', 'calories', 'ingredients']);
+  if (!partial && body.slot === undefined && Array.isArray(body.slots) && body.slots.length) body.slot = body.slots[0];
+  if (!partial) requireFields(body, ['id', 'name', 'slot', 'minutes', 'ingredients']);
   if (body.id !== undefined && (typeof body.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(body.id))) throw new HttpError(400, 'id chỉ gồm chữ thường, số và dấu -');
   if (body.name !== undefined) body.name = requireText(body.name, 'Tên món', { max: 80 });
   if (body.slot !== undefined && !isKeyOf(MEAL_SLOTS, body.slot)) throw new HttpError(400, 'slot không hợp lệ', { allowed: Object.keys(MEAL_SLOTS) });
   if (body.minutes !== undefined) requireNumberInRange(body.minutes, 'Thời gian (phút)', 1, 1440, { integer: true });
   if (body.pricePerServing !== undefined) requireNumberInRange(body.pricePerServing, 'Giá mỗi phần', 1, 10_000_000, { integer: true });
   if (body.calories !== undefined) requireNumberInRange(body.calories, 'Calo', 1, 10_000, { integer: true });
+  if (body.role !== undefined && !isKeyOf(RECIPE_ROLES, body.role)) throw new HttpError(400, 'role không hợp lệ', { allowed: Object.keys(RECIPE_ROLES) });
+  if (body.slots !== undefined) {
+    if (!Array.isArray(body.slots) || !body.slots.length || body.slots.some((s) => !isKeyOf(MEAL_SLOTS, s))) {
+      throw new HttpError(400, 'slots phải là mảng các bữa hợp lệ', { allowed: Object.keys(MEAL_SLOTS) });
+    }
+    body.slots = [...new Set(body.slots)];
+  }
+  if (body.tags !== undefined) {
+    if (!Array.isArray(body.tags) || body.tags.some((t) => !isKeyOf(TASTES, t))) throw new HttpError(400, 'tags không hợp lệ', { allowed: Object.keys(TASTES) });
+  }
+  if (body.steps !== undefined) {
+    if (!Array.isArray(body.steps) || body.steps.length > 30) throw new HttpError(400, 'steps phải là mảng tối đa 30 bước');
+    body.steps = body.steps.map((step, i) => requireText(step, `Bước ${i + 1}`, { max: 500 }));
+  }
   if (body.status !== undefined && !RECIPE_STATUSES.includes(body.status)) {
     throw new HttpError(400, 'status không hợp lệ', { allowed: RECIPE_STATUSES });
   }
@@ -140,26 +161,34 @@ function validateRecipe(body, { partial }) {
   if (body.ingredients !== undefined) {
     if (!Array.isArray(body.ingredients) || !body.ingredients.length) throw new HttpError(400, 'ingredients phải là mảng có ít nhất 1 phần tử');
     if (body.ingredients.length > 50) throw new HttpError(400, 'Tối đa 50 nguyên liệu');
+    const index = catalogIndex(store.listIngredients());
     body.ingredients = body.ingredients.map((ing, i) => {
       const row = `Nguyên liệu dòng ${i + 1}`;
       if (!ing || typeof ing !== 'object') throw new HttpError(400, `${row} không hợp lệ`);
+      if (ing.ingredientId !== undefined) {
+        if (typeof ing.ingredientId !== 'string' || !index.byId.has(ing.ingredientId)) throw new HttpError(400, `${row}: không có nguyên liệu "${ing.ingredientId}" trong danh mục`);
+        requireNumberInRange(ing.amount, `${row}: số lượng`, 0.001, 100_000);
+        return { ingredientId: ing.ingredientId, amount: ing.amount };
+      }
       requireFields(ing, ['name', 'amount', 'unit', 'group', 'unitPrice']);
       requireNumberInRange(ing.amount, `${row}: số lượng`, 0.001, 100_000);
       requireNumberInRange(ing.unitPrice, `${row}: đơn giá`, 0, 10_000_000);
       if (!isKeyOf(FOOD_GROUPS, ing.group)) throw new HttpError(400, `${row}: nhóm không hợp lệ`, { allowed: Object.keys(FOOD_GROUPS) });
-      return {
+      const legacy = {
         name: requireText(ing.name, `${row}: tên`, { max: 60 }),
         amount: ing.amount,
         unit: requireText(ing.unit, `${row}: đơn vị`, { max: 20 }),
         group: ing.group,
         unitPrice: ing.unitPrice,
       };
+      const resolved = resolveLine(legacy, index);
+      return resolved.ing.inline ? legacy : { ingredientId: resolved.ing.id, amount: Math.round(resolved.amount * 1000) / 1000 };
     });
   }
 }
 
 const pickRecipe = (body) => {
-  const fields = ['name', 'slot', 'minutes', 'pricePerServing', 'calories', 'ingredients', 'status', 'imageUrl'];
+  const fields = ['name', 'slot', 'slots', 'role', 'minutes', 'tags', 'steps', 'pricePerServing', 'calories', 'ingredients', 'status', 'imageUrl'];
   const picked = Object.fromEntries(fields.filter((f) => body[f] !== undefined).map((f) => [f, body[f]]));
   if (typeof picked.imageUrl === 'string') {
     picked.imageUrl = picked.imageUrl.trim() || null;
@@ -167,12 +196,16 @@ const pickRecipe = (body) => {
   return picked;
 };
 
+const recipeView = (recipe) => publicRecipe(recipe, catalogIndex(store.listIngredients()));
+
 router.get('/recipes', (req, res) => {
   const { status, slot, q } = req.query;
   const keyword = q?.toString().trim().toLowerCase();
-  const recipes = store.listRecipes().filter((r) => (!status || r.status === status)
-    && (!slot || r.slot === slot)
-    && (!keyword || String(r.name).toLowerCase().includes(keyword)));
+  const index = catalogIndex(store.listIngredients());
+  const recipes = store.listRecipes()
+    .filter((r) => (!status || r.status === status) && (!keyword || String(r.name).toLowerCase().includes(keyword)))
+    .map((r) => publicRecipe(r, index))
+    .filter((r) => !slot || r.slots.includes(slot));
   res.json(paginate(recipes, req.query));
 });
 
@@ -184,7 +217,7 @@ router.post('/recipes', (req, res) => {
   if (store.findRecipe(normalized.id)) throw new HttpError(409, 'id món đã tồn tại');
   const recipe = store.addRecipe({ id: normalized.id, status: 'draft', ...pickRecipe(normalized) });
   logAction(req, 'CREATE_RECIPE', recipe.id, recipe.name);
-  res.status(201).json(recipe);
+  res.status(201).json(recipeView(recipe));
 });
 
 router.put('/recipes/:id', (req, res) => {
@@ -194,7 +227,7 @@ router.put('/recipes/:id', (req, res) => {
   validateRecipe(validated, { partial: true });
   const updated = store.updateRecipe(req.params.id, pickRecipe(validated));
   logAction(req, 'UPDATE_RECIPE', updated.id, updated.name);
-  res.json(updated);
+  res.json(recipeView(updated));
 });
 
 // Duyệt / ẩn món
@@ -203,7 +236,7 @@ router.patch('/recipes/:id/status', (req, res) => {
   if (!RECIPE_STATUSES.includes(req.body?.status)) throw new HttpError(400, 'status không hợp lệ', { allowed: RECIPE_STATUSES });
   const updated = store.updateRecipe(req.params.id, { status: req.body.status });
   logAction(req, 'CHANGE_RECIPE_STATUS', updated.id, `${updated.name} -> ${updated.status}`);
-  res.json(updated);
+  res.json(recipeView(updated));
 });
 
 router.delete('/recipes/:id', (req, res) => {
@@ -225,7 +258,27 @@ function validateIngredient(body, { partial }) {
   for (const field of ['shelfLifeFridgeDays', 'shelfLifeFreezerDays']) {
     if (body[field] !== undefined) requireNumberInRange(body[field], field, 0, 3650, { integer: true });
   }
+  if (body.buyStep !== undefined) requireNumberInRange(body.buyStep, 'Quy cách mua', 0, 1_000_000);
+  for (const field of ['staple', 'buyFresh']) if (body[field] !== undefined) requireBoolean(body[field], field);
+  if (body.nutrition !== undefined && body.nutrition !== null) {
+    const n = body.nutrition;
+    if (typeof n !== 'object') throw new HttpError(400, 'nutrition không hợp lệ');
+    for (const key of ['kcal', 'protein', 'carb', 'fat']) requireNumberInRange(n[key], `nutrition.${key}`, 0, 10_000);
+    if (n.per !== undefined) requireNumberInRange(n.per, 'nutrition.per', 0.001, 10_000);
+  }
 }
+
+/** Các trường tùy chọn mới của nguyên liệu chuẩn. */
+const ingredientExtras = (body) => ({
+  ...(body.buyStep !== undefined && { buyStep: Number(body.buyStep) }),
+  ...(body.staple !== undefined && { staple: body.staple }),
+  ...(body.buyFresh !== undefined && { buyFresh: body.buyFresh }),
+  ...(body.nutrition !== undefined && {
+    nutrition: body.nutrition && {
+      per: body.nutrition.per ?? 100, kcal: body.nutrition.kcal, protein: body.nutrition.protein, carb: body.nutrition.carb, fat: body.nutrition.fat,
+    },
+  }),
+});
 
 router.get('/ingredients', (req, res) => {
   const { group, q } = req.query;
@@ -248,6 +301,13 @@ router.post('/ingredients', (req, res) => {
     unitPrice: Number(body.unitPrice),
     shelfLifeFridgeDays: Number(body.shelfLifeFridgeDays ?? 7),
     shelfLifeFreezerDays: Number(body.shelfLifeFreezerDays ?? 0),
+    buyStep: 0,
+    nutrition: null,
+    categories: [],
+    staple: false,
+    buyFresh: false,
+    aliases: [],
+    ...ingredientExtras(body),
   });
   logAction(req, 'CREATE_INGREDIENT', created.id, `${created.name} (${created.unitPrice}đ/${created.unit})`);
   res.status(201).json(created);
@@ -265,6 +325,7 @@ router.put('/ingredients/:id', (req, res) => {
   if (body.unitPrice !== undefined) patch.unitPrice = Number(body.unitPrice);
   if (body.shelfLifeFridgeDays !== undefined) patch.shelfLifeFridgeDays = Number(body.shelfLifeFridgeDays);
   if (body.shelfLifeFreezerDays !== undefined) patch.shelfLifeFreezerDays = Number(body.shelfLifeFreezerDays);
+  Object.assign(patch, ingredientExtras(body));
   const updated = store.updateIngredient(req.params.id, patch);
   logAction(req, 'UPDATE_INGREDIENT', updated.id, `${updated.name} (${updated.unitPrice}đ/${updated.unit})`);
   res.json(updated);
@@ -272,6 +333,10 @@ router.put('/ingredients/:id', (req, res) => {
 
 router.delete('/ingredients/:id', (req, res) => {
   const existing = store.findIngredient(req.params.id);
+  const usedBy = store.listRecipes().filter((r) => r.ingredients?.some((l) => l.ingredientId === req.params.id));
+  if (existing && usedBy.length) {
+    throw new HttpError(409, `Nguyên liệu đang được ${usedBy.length} món sử dụng, hãy sửa các món đó trước`, { recipes: usedBy.map((r) => r.name).slice(0, 10) });
+  }
   if (!existing || !store.deleteIngredient(req.params.id)) throw new HttpError(404, 'Không tìm thấy nguyên liệu');
   logAction(req, 'DELETE_INGREDIENT', req.params.id, existing.name);
   res.status(204).end();
@@ -308,16 +373,14 @@ function computeCostReport(period = 'month') {
   const totalPlanCost = plans.reduce((sum, p) => sum + (p.totalCost ?? 0), 0);
   const totalShoppingSpent = Object.values(groupTotals).reduce((a, b) => a + b, 0);
   // Tiết kiệm nhờ tủ bếp = tiền nguyên liệu nếu mua đủ − tiền nguyên liệu tự động cần mua (cùng một bảng giá nguyên liệu)
+  // Tiết kiệm nhờ tủ bếp = giá trị đồ trong tủ được thực đơn dùng (thực đơn cũ: ước lượng theo cách tính trước đây)
   const savedByPantry = plans.reduce((sum, p) => {
-    const full = p.ingredientCost ?? fullIngredientCost(
-      p.days.flatMap((d) => d.meals).map((id) => store.findRecipe(id) ?? p.recipeSnapshots?.[id]).filter(Boolean),
-      p.servings,
-    );
+    if (p.pantryUsedValue !== undefined) return sum + p.pantryUsedValue;
     const items = store.getShoppingList(p.id) ?? [];
-    const autoItems = items.some((i) => 'auto' in i) ? items.filter((i) => i.auto) : items;
-    return sum + Math.max(0, full - autoItems.reduce((s, i) => s + (i.cost ?? 0), 0));
+    const autoItems = items.filter((i) => i.auto !== false);
+    return sum + Math.max(0, (p.ingredientCost ?? 0) - autoItems.reduce((s, i) => s + (i.cost ?? 0), 0));
   }, 0);
-  const withinBudgetCount = plans.filter((p) => !p.budget || p.totalCost <= p.budget).length;
+  const withinBudgetCount = plans.filter((p) => !p.budget || (p.netCost ?? p.totalCost) <= p.budget).length;
 
   return {
     period,

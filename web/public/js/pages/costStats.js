@@ -60,12 +60,16 @@ export default function render(container) {
 
       // Tab Tuần: dùng ngân sách đã quy theo số ngày của thực đơn (thực đơn 3 ngày không bị so với ngân sách 7 ngày)
       const periodBudget = period.key === 'week' && detail.budget ? detail.budget : weeklyBudget * period.multiplier;
-      const totalPlan = selected.reduce((s, p) => s + p.totalCost, 0);
+      // Chi phí thực (tiền chợ trừ đồ khô còn dư dùng tiếp) – cùng số so với ngân sách ở màn thực đơn
+      const totalPlan = selected.reduce((s, p) => s + (p.netCost ?? p.totalCost), 0);
       const totalShopping = shoppingItems.reduce((s, i) => s + i.cost, 0);
-      const saved = Math.max(totalPlan - totalShopping, 0);
+      // Tiết kiệm nhờ tủ bếp = giá trị đồ trong tủ được thực đơn dùng (thực đơn cũ: ước lượng như trước)
+      const saved = selected.every((p) => p.pantryUsedValue !== undefined)
+        ? selected.reduce((s, p) => s + p.pantryUsedValue, 0)
+        : Math.max(totalPlan - totalShopping, 0);
       const pct = Math.trunc((totalPlan / periodBudget) * 100);
       const within = totalPlan <= periodBudget;
-      const meals = selected.reduce((s, p) => s + p.days.reduce((a, d) => a + d.meals.length, 0), 0);
+      const meals = selected.reduce((s, p) => s + p.days.reduce((a, d) => a + (d.slots ? d.slots.length : d.meals.length), 0), 0);
       const personDays = selected.reduce((s, p) => s + p.days.length * p.servings, 0);
 
       let chart = null;
@@ -81,7 +85,7 @@ export default function render(container) {
             }), { format: (v) => `${Math.round(v / 1000)}k` }));
         } else {
           chart = h('section.card', h('div.card-title', 'Chi phí theo các thực đơn'),
-            barChart(selected.slice(0, 7).reverse().map((p) => ({ label: p.startDate.slice(-5), value: p.totalCost })),
+            barChart(selected.slice(0, 7).reverse().map((p) => ({ label: p.startDate.slice(-5), value: p.netCost ?? p.totalCost })),
               { format: (v) => `${Math.round(v / 1000)}k` }));
         }
       }

@@ -26,7 +26,7 @@ export function overview() {
       total: plans.length,
       createdToday: plans.filter((p) => localDay(p.createdAt) === todayStr).length,
       averageCost: plans.length ? Math.round(totalCost / plans.length) : 0,
-      overBudget: plans.filter((p) => p.budget && p.totalCost > p.budget).length,
+      overBudget: plans.filter((p) => p.budget && (p.netCost ?? p.totalCost) > p.budget).length,
     },
   };
 }

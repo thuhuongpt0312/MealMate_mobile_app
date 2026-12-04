@@ -45,10 +45,20 @@ export default function render(container, { id, query }) {
             h('span', { 'aria-live': 'polite' }, servings),
             h('button', { 'aria-label': 'Thêm một phần', disabled: servings >= maxServings, onclick: () => { servings++; drawServings(); } }, '+'))),
         h('div.list', meal.ingredients.map((ing) => h('div.list-row',
-          h('span.grow', ing.name),
+          h('span.grow', ing.name, ing.staple && h('span.muted.small', ' · gia vị')),
           h('strong', formatQuantity(ing.amount * servings, ing.unit))))));
     };
     drawServings();
+
+    const n = meal.nutrition;
+    const macro = (value, label) => h('div.stat', { style: { textAlign: 'center' } }, h('div.value', { style: { fontSize: '16px' } }, value), h('div.label', label));
+    const nutrition = n && h('section.card.stack.tight',
+      h('div.card-title', 'Dinh dưỡng mỗi phần'),
+      h('div.macro-grid', macro(`${n.kcal}`, 'kcal'), macro(`${n.protein} g`, 'Đạm'), macro(`${n.carb} g`, 'Tinh bột'), macro(`${n.fat} g`, 'Chất béo')),
+      n.vegGrams > 0 && h('p.muted.small', `Khoảng ${n.vegGrams} g rau củ mỗi phần.`));
+    const steps = meal.steps?.length
+      ? h('section.card.stack', h('div.card-title', 'Cách nấu'), h('ol.steps', meal.steps.map((step) => h('li', h('span', step)))))
+      : h('section.card', h('div.card-title', 'Cách nấu'), h('p.muted', 'Món này chưa có hướng dẫn nấu.'));
 
     return [
       meal.available === false && h('p.form-error', { role: 'status', style: { background: 'var(--gray-soft)', color: 'var(--gray)' } },
@@ -63,7 +73,7 @@ export default function render(container, { id, query }) {
             stat(`${meal.minutes} phút`, 'Thời gian'),
             stat(formatVnd(meal.pricePerServing), 'Mỗi phần'),
             stat(String(meal.calories), 'Calo / phần')))),
-      ingredients,
+      h('div.grid-2.collapse', { style: { alignItems: 'start', gap: '20px' } }, h('div.stack', ingredients, nutrition), steps),
     ];
   }, { loadingText: 'Đang tải món ăn…' });
 }

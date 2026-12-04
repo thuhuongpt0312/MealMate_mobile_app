@@ -1,9 +1,11 @@
 import { Router } from 'express';
-import { FOOD_GROUPS } from '../data/seed.js';
+import { FOOD_GROUPS, MEAL_SLOTS } from '../data/seed.js';
 import { newId, store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { DAYS_PER_PLAN, MAX_DAYS_PER_PLAN, generateWeeklyPlan } from '../services/mealPlanner.js';
-import { buildShoppingList, fullIngredientCost } from '../services/shoppingListBuilder.js';
+import { DAYS_PER_PLAN, MAX_DAYS_PER_PLAN } from '../services/mealPlanner.js';
+import {
+  alternatives, chooseMeal, createPlanForUser, planRecipes, publicPlan, rebuildShopping, setCooked, swapSlot, syncBoughtToPantry,
+} from '../services/planService.js';
 import { ERROR_CODES, HttpError } from '../utils/http.js';
 import { isValidApiDate, today } from '../utils/time.js';
 import { isKeyOf, requireBoolean, requireFields, requireNumberInRange, requireText } from '../utils/validate.js';
@@ -33,16 +35,13 @@ const shoppingSummary = (items) => ({
   remaining: items.filter((i) => !i.bought).reduce((sum, i) => sum + i.cost, 0),
 });
 
-/**
- * Món trong thực đơn: ưu tiên dữ liệu hiện tại, món đã bị xóa thì dùng bản lưu lúc tạo.
- * Món không còn phục vụ (ẩn/nháp/xóa) có available: false.
- */
-export function planRecipe(plan, id) {
-  const current = store.findRecipe(id);
-  const recipe = current ?? plan.recipeSnapshots?.[id];
-  if (!recipe) return { id, name: '(món đã bị xóa)', slot: 'LUNCH', minutes: 0, pricePerServing: 0, calories: 0, ingredients: [], available: false };
-  return current?.status === 'published' ? recipe : { ...recipe, available: false };
-}
+const slotParams = (req) => {
+  if (!isValidApiDate(req.params.date)) throw new HttpError(400, 'Ngày phải dạng YYYY-MM-DD');
+  if (!isKeyOf(MEAL_SLOTS, req.params.slot)) throw new HttpError(400, 'Bữa không hợp lệ', { allowed: Object.keys(MEAL_SLOTS) });
+  return [req.params.date, req.params.slot];
+};
+
+const planDetail = (plan) => ({ ...publicPlan(plan), recipes: planRecipes(plan) });
 
 // S05 → S06 → S07 · Tạo thực đơn và danh sách mua sắm đi kèm
 router.post('/', (req, res) => {
@@ -68,46 +67,35 @@ router.post('/', (req, res) => {
   const startDate = body.startDate ?? today();
   if (!isValidApiDate(startDate)) throw new HttpError(400, 'startDate phải là ngày hợp lệ dạng YYYY-MM-DD');
 
-  const previous = [...store.listMealPlans(req.user.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const budget = prefs.weeklyBudget ? Math.round((prefs.weeklyBudget * days) / 7) : null;
-  const generated = generateWeeklyPlan({
-    recipes: store.listRecipes(),
-    servings,
-    avoid: prefs.avoid,
-    startDate,
-    days,
-    offset: store.listMealPlans(req.user.id).length * days,
-    goal: prefs.goal,
-    budget,
-    recentIds: previous?.days.flatMap((d) => d.meals) ?? [],
-  });
-  if (!generated.days[0].meals.length) throw new HttpError(422, 'Không còn món phù hợp với danh sách món cần tránh');
+  // mealSlots: chỉ lên các bữa này (mặc định theo tùy chọn), ví dụ tạo nhanh 1 bữa tối
+  let mealSlots;
+  if (body.mealSlots !== undefined) {
+    if (!Array.isArray(body.mealSlots) || !body.mealSlots.length || body.mealSlots.some((s) => !isKeyOf(MEAL_SLOTS, s))) {
+      throw new HttpError(400, 'mealSlots phải là mảng có ít nhất 1 bữa', { allowed: Object.keys(MEAL_SLOTS) });
+    }
+    mealSlots = [...new Set(body.mealSlots)];
+  }
 
-  const ids = [...new Set(generated.days.flatMap((d) => d.meals))];
-  const meals = generated.days.flatMap((d) => d.meals).map((id) => store.findRecipe(id));
-  const plan = store.addMealPlan({
-    id: newId(),
-    userId: req.user.id,
-    servings,
-    ...generated,
-    budget,
-    weeklyBudget: prefs.weeklyBudget ?? null,
-    goal: prefs.goal,
-    ingredientCost: fullIngredientCost(meals, servings),
-    recipeSnapshots: Object.fromEntries(ids.map((id) => [id, structuredClone(store.findRecipe(id))])),
-    ...(requestId && { requestId }),
-    createdAt: new Date().toISOString(),
-  });
-
-  const items = buildShoppingList(meals, servings, store.getPantry(req.user.id), { deductPantry: settings.autoDeduplicate !== false })
-    .map((i) => ({ id: newId(), ...i }));
-  store.setShoppingList(plan.id, items);
-
+  const plan = createPlanForUser(req.user, { servings, days, startDate, requestId, mealSlots });
   res.status(201).json(publicPlan(plan));
 });
 
-/** Bỏ trường nội bộ trước khi trả về client. */
-const publicPlan = ({ recipeSnapshots, ...plan }) => plan;
+// Chọn nhanh 1 bữa từ gợi ý ("tối nay nấu món này"): { slot, dishes, servings?, date? }
+// → { plan, date, slot, toBuy } – gắn vào thực đơn đang chứa ngày đó, chưa có thì tạo thực đơn 1 bữa.
+router.post('/choose', (req, res) => {
+  const body = req.body ?? {};
+  const settings = store.getSettings();
+  if (!isKeyOf(MEAL_SLOTS, body.slot)) throw new HttpError(400, 'Bữa không hợp lệ', { allowed: Object.keys(MEAL_SLOTS) });
+  const date = body.date ?? today();
+  if (!isValidApiDate(date)) throw new HttpError(400, 'date phải dạng YYYY-MM-DD');
+  if (body.servings !== undefined) requireNumberInRange(body.servings, 'Số người', 1, settings.maxServings, { integer: true });
+  const covered = store.listMealPlans(req.user.id).some((p) => p.days.some((d) => d.date === date));
+  if (settings.maintenanceMode && !covered) {
+    throw new HttpError(503, 'Hệ thống đang bảo trì, tạm ngưng tạo thực đơn mới. Vui lòng quay lại sau.', undefined, ERROR_CODES.MAINTENANCE);
+  }
+  const { plan, toBuy } = chooseMeal(req.user, { date, slot: body.slot, dishes: body.dishes, servings: body.servings });
+  res.json({ plan: planDetail(plan), date, slot: body.slot, toBuy });
+});
 
 // S12b · Lịch sử thực đơn, mới nhất trước
 router.get('/', (req, res) => {
@@ -118,9 +106,7 @@ router.get('/', (req, res) => {
 });
 
 router.get('/:id', (req, res) => {
-  const plan = findOwnPlan(req);
-  const recipes = Object.fromEntries(plan.days.flatMap((d) => d.meals).map((id) => [id, planRecipe(plan, id)]));
-  res.json({ ...publicPlan(plan), recipes });
+  res.json(planDetail(findOwnPlan(req)));
 });
 
 router.delete('/:id', (req, res) => {
@@ -129,9 +115,41 @@ router.delete('/:id', (req, res) => {
   res.status(204).end();
 });
 
-// S09 · Danh sách mua sắm
+// ---------- Đổi món, đánh dấu đã nấu ----------
+// Gợi ý món thay thế cho 1 bữa
+router.get('/:id/days/:date/slots/:slot/alternatives', (req, res) => {
+  const plan = findOwnPlan(req);
+  const [date, slot] = slotParams(req);
+  const items = alternatives(plan, date, slot);
+  res.json({ items, total: items.length });
+});
+
+// Đổi món: { dishes: [mã món...] } → thực đơn mới + danh sách đi chợ phần chưa mua được tính lại
+router.put('/:id/days/:date/slots/:slot', (req, res) => {
+  const plan = findOwnPlan(req);
+  const [date, slot] = slotParams(req);
+  res.json(planDetail(swapSlot(plan, date, slot, req.body?.dishes, { servings: req.body?.servings })));
+});
+
+// Đã nấu: { cooked: true } trừ nguyên liệu khỏi tủ bếp; false thì hoàn lại
+router.put('/:id/days/:date/slots/:slot/cooked', (req, res) => {
+  const plan = findOwnPlan(req);
+  const [date, slot] = slotParams(req);
+  const cooked = requireBoolean(req.body?.cooked, 'cooked');
+  res.json(planDetail(setCooked(plan, date, slot, cooked)));
+});
+
+// ---------- S09 · Danh sách mua sắm ----------
 router.get('/:id/shopping-list', (req, res) => {
   const plan = findOwnPlan(req);
+  res.json(shoppingSummary(store.getShoppingList(plan.id) ?? []));
+});
+
+// Tính lại phần chưa mua theo tủ bếp hiện tại (sau khi sửa tủ bếp bằng tay)
+router.post('/:id/shopping-list/rebuild', (req, res) => {
+  const plan = findOwnPlan(req);
+  if (!plan.days.every((d) => Array.isArray(d.slots))) throw new HttpError(409, 'Thực đơn tạo bằng phiên bản cũ, hãy tạo thực đơn mới.');
+  rebuildShopping(plan);
   res.json(shoppingSummary(store.getShoppingList(plan.id) ?? []));
 });
 
@@ -153,21 +171,30 @@ router.post('/:id/shopping-list', (req, res) => {
     group,
     cost: Math.round(cost),
     bought: false,
+    auto: false,
   };
   store.setShoppingList(plan.id, [...(store.getShoppingList(plan.id) ?? []), item]);
   res.status(201).json(item);
 });
 
-// Tick "đã mua"
+// Tick "đã mua" → đồ vào tủ bếp (kèm hạn dùng); bỏ tick → lấy ra khỏi tủ
 router.patch('/:id/shopping-list/:itemId', (req, res) => {
   const { plan, items, item } = findShoppingItem(req);
-  item.bought = requireBoolean(req.body?.bought, 'bought');
-  store.setShoppingList(plan.id, items);
+  const bought = requireBoolean(req.body?.bought, 'bought');
+  if (item.bought !== bought) {
+    item.bought = bought;
+    store.setShoppingList(plan.id, items);
+    syncBoughtToPantry(plan, item);
+  }
   res.json(item);
 });
 
 router.delete('/:id/shopping-list/:itemId', (req, res) => {
   const { plan, items, item } = findShoppingItem(req);
+  if (item.bought) {
+    item.bought = false;
+    syncBoughtToPantry(plan, item);
+  }
   store.setShoppingList(plan.id, items.filter((i) => i !== item));
   res.status(204).end();
 });

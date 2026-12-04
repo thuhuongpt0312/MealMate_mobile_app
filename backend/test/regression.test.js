@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { WEEKLY_BUDGET } from '../src/data/seed.js';
 import { store } from '../src/data/store.js';
 import { DEFAULT_ADMIN, ensureDefaultAdmin } from '../src/services/auth.js';
 
@@ -47,7 +48,8 @@ describe('sửa lỗi sau kiểm thử', () => {
 
   it('PATCH tủ bếp kiểm tra tên, thêm trùng tên thì cộng dồn (quy đổi kg)', async () => {
     const { token } = await register();
-    const rice = (await call('GET', '/me/pantry', { token })).body.items.find((i) => i.name === 'Gạo thơm');
+    const rice = (await call('POST', '/me/pantry', { token, body: { name: 'Gạo thơm', amount: 500, unit: 'g' } })).body;
+    assert.equal(rice.ingredientId, 'gao'); // khớp nguyên liệu chuẩn qua tên gọi thông dụng
     const merged = await call('POST', '/me/pantry', { token, body: { name: ' gạo THƠM ', amount: 1, unit: 'kg' } });
     assert.equal(merged.status, 200);
     assert.equal(merged.body.merged, true);
@@ -64,7 +66,7 @@ describe('sửa lỗi sau kiểm thử', () => {
     assert.equal(first.status, 201);
     assert.equal(again.status, 200);
     assert.equal(again.body.id, first.body.id);
-    assert.equal(first.body.budget, Math.round((700_000 * 3) / 7));
+    assert.equal(first.body.budget, Math.round((WEEKLY_BUDGET * 3) / 7));
     assert.equal(first.body.recipeSnapshots, undefined);
     assert.equal((await call('DELETE', `/meal-plans/${first.body.id}`, { token })).status, 204);
     assert.equal((await call('GET', '/meal-plans', { token })).body.total, 0);
@@ -136,13 +138,18 @@ describe('sửa lỗi sau kiểm thử', () => {
   it('tắt autoDeduplicate thì danh sách mua sắm không trừ tủ bếp', async () => {
     const { token } = await register();
     const admin = await loginAdmin();
-    const withPantry = (await call('POST', '/meal-plans', { token, body: { days: 7, startDate: '2026-12-01' } })).body;
+    // Chưa có gạo sẵn trong bếp → gạo phải mua, trừ khi tủ bếp có
+    await call('PUT', '/me/preferences', { token, body: { hasBasicSeasonings: false } });
+    await call('POST', '/me/pantry', { token, body: { name: 'Gạo', amount: 5, unit: 'kg' } });
+    const withPantry = (await call('POST', '/meal-plans', { token, body: { days: 7 } })).body;
+    assert.ok(withPantry.pantryUsedValue > 0);
     const listA = (await call('GET', `/meal-plans/${withPantry.id}/shopping-list`, { token })).body;
+    assert.ok(!listA.items.some((i) => i.ingredientId === 'gao'));
     await call('PUT', '/admin/settings', { token: admin, body: { autoDeduplicate: false } });
-    const { token: t2 } = await register();
-    const noPantry = (await call('POST', '/meal-plans', { token: t2, body: { days: 7, startDate: '2026-12-01' } })).body;
-    const listB = (await call('GET', `/meal-plans/${noPantry.id}/shopping-list`, { token: t2 })).body;
-    assert.ok(listB.total >= listA.total);
+    const noPantry = (await call('POST', '/meal-plans', { token, body: { days: 7 } })).body;
+    assert.equal(noPantry.pantryUsedValue, 0);
+    const listB = (await call('GET', `/meal-plans/${noPantry.id}/shopping-list`, { token })).body;
+    assert.ok(listB.items.some((i) => i.ingredientId === 'gao'));
   });
 
   it('món bị xóa trong thực đơn vẫn xem được với available=false', async () => {

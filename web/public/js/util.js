@@ -80,6 +80,8 @@ const ICONS = {
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   eyeOff: 'M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.9M6.1 6.1C3.6 7.8 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 4.3-1',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  camera: 'M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3',
 };
 
 export function icon(name, size = 20) {
@@ -125,7 +127,13 @@ export function parseAmount(text) {
   return String(text ?? '').trim() !== '' && Number.isFinite(n) ? n : null;
 }
 
-export const formatQuantity = (amount, unit) => `${formatAmount(amount)} ${String(unit ?? '').trim()}`.trim();
+/** 1500 g -> "1,5 kg", 2000 ml -> "2 lít", còn lại giữ nguyên đơn vị. */
+export function formatQuantity(amount, unit) {
+  const u = String(unit ?? '').trim();
+  if (u === 'g' && Math.abs(amount) >= 1000) return `${formatAmount(amount / 1000)} kg`;
+  if (u === 'ml' && Math.abs(amount) >= 1000) return `${formatAmount(amount / 1000)} lít`;
+  return `${formatAmount(amount)} ${u}`.trim();
+}
 
 export const budgetPercent = (spent, budget) => (!budget || budget <= 0 ? 0 : Math.round((spent * 100) / budget));
 
@@ -137,6 +145,12 @@ export function parseApiDate(value) {
 
 export const toApiDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const todayApi = () => toApiDate(new Date());
+/** "2026-12-04" + n ngày → "2026-12-…" (theo giờ máy) */
+export const addDaysApi = (apiDate, n) => {
+  const d = parseApiDate(apiDate);
+  d.setDate(d.getDate() + n);
+  return toApiDate(d);
+};
 
 const LONG_DAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 export const shortDay = (d) => (d.getDay() === 0 ? 'CN' : `T${d.getDay() + 1}`);
@@ -181,10 +195,12 @@ export function displayName(fullName) {
 
 // ---------- Dữ liệu dùng chung ----------
 export const FOOD_GROUPS = {
+  PROTEIN: 'Thịt, cá & đạm',
   VEGETABLES: 'Rau củ',
-  PROTEIN: 'Thịt & đạm',
-  PANTRY: 'Đồ khô',
-  DAIRY: 'Sữa & trứng',
+  FRUIT: 'Trái cây',
+  DAIRY: 'Trứng & sữa',
+  PANTRY: 'Gạo, bún & đồ khô',
+  SEASONING: 'Gia vị',
   OTHER: 'Khác',
 };
 

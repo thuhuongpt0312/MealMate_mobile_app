@@ -1,10 +1,12 @@
 // Admin · Quản lý công thức món ăn
-import { admin } from '../api.js';
+import { admin, ingredients as ingredientsApi } from '../api.js';
 import { loadMoreBar, searchBox, sectionHead, STATUS_LABELS, STATUS_TONES } from '../pages/admin.js';
 import { attempt, badge, chip, confirmDialog, field, modal, showFormError, toast, withBusy } from '../ui.js';
-import { FOOD_GROUPS, formatVnd, h, icon, mealImage, MEAL_SLOTS, mount, parseAmount } from '../util.js';
+import { formatVnd, h, icon, mealImage, MEAL_SLOTS, mount, parseAmount } from '../util.js';
 
 const filters = { q: '', slot: null, status: null };
+const ROLES = { ONE_DISH: 'Món một tô', MAIN: 'Món mặn', SOUP: 'Canh', VEG: 'Rau', SNACK: 'Bữa phụ', RICE: 'Cơm' };
+const TAGS = { cay: 'Cay', 'thanh-dam': 'Thanh đạm', 'chua-ngot': 'Chua ngọt', 'dam-da': 'Đậm đà' };
 
 export default async function recipesSection(ctx) {
   const count = h('span');
@@ -55,9 +57,9 @@ export default async function recipesSection(ctx) {
         h('div.row.top',
           mealImage(r, 'thumb lg'),
           h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div.row.wrap', { style: { gap: '6px' } }, badge(MEAL_SLOTS[r.slot] ?? r.slot, 'teal'), badge(STATUS_LABELS[r.status] ?? r.status, STATUS_TONES[r.status] ?? 'gray')),
+            h('div.row.wrap', { style: { gap: '6px' } }, badge(ROLES[r.role] ?? MEAL_SLOTS[r.slot] ?? r.slot, 'teal'), badge(STATUS_LABELS[r.status] ?? r.status, STATUS_TONES[r.status] ?? 'gray')),
             h('div.bold', { style: { marginTop: '4px' } }, r.name),
-            h('div.muted.small', `${r.minutes} phút • ${r.calories} kcal • ${r.ingredients.length} nguyên liệu`)),
+            h('div.muted.small', `${r.minutes} phút • ${r.calories} kcal • ${r.nutrition?.protein ?? '?'} g đạm • ${r.ingredients.length} nguyên liệu`), !r.steps?.length && h('div.small.orange', 'Chưa có cách nấu')),
           h('strong', { style: { color: 'var(--forest)', fontWeight: 800 } }, formatVnd(r.pricePerServing))),
         h('hr.divider', { style: { margin: 0 } }),
         h('div.row',
@@ -80,54 +82,101 @@ export default async function recipesSection(ctx) {
     })), loadMoreBar(items.length, total, loadMore));
   }
 
-  function openEditor(recipe) {
+  /** Danh mục nguyên liệu chuẩn (giá, đơn vị, dinh dưỡng) – món chỉ chọn nguyên liệu + lượng, giá/calo tự tính. */
+  let catalogPromise = null;
+  const loadCatalog = () => (catalogPromise ??= ctx.track(ingredientsApi()).then((r) => r.items));
+
+  async function openEditor(recipe) {
     const editing = Boolean(recipe);
+    const catalog = await attempt(loadCatalog);
+    if (!catalog) return;
+    const byId = new Map(catalog.map((c) => [c.id, c]));
     const form = {
       name: recipe?.name ?? '',
       id: '',
-      slot: recipe?.slot ?? 'LUNCH',
+      role: recipe?.role ?? 'MAIN',
+      slots: recipe?.slots ?? ['LUNCH', 'DINNER'],
+      tags: recipe?.tags ?? [],
       status: recipe?.status ?? 'draft',
       minutes: String(recipe?.minutes ?? 20),
-      calories: String(recipe?.calories ?? 450),
-      price: String(recipe?.pricePerServing ?? 35000),
       imageUrl: recipe?.imageUrl ?? '',
-      ingredients: (recipe?.ingredients ?? [
-        { name: 'Thịt nạc', amount: 120, unit: 'g', group: 'PROTEIN', unitPrice: 130 },
-        { name: 'Rau cải xanh', amount: 1, unit: 'bó', group: 'VEGETABLES', unitPrice: 10000 },
-      ]).map((i) => ({ ...i, amount: String(i.amount).replace('.', ','), unitPrice: String(i.unitPrice) })),
+      steps: (recipe?.steps ?? []).join('\n'),
+      ingredients: (recipe?.ingredients ?? [{ ingredientId: 'thit-heo-nac', amount: 120 }, { ingredientId: 'nuoc-mam', amount: 10 }])
+        .map((i) => ({ ingredientId: i.ingredientId ?? '', legacy: i.ingredientId ? null : i, amount: String(i.amount).replace('.', ',') })),
     };
 
     modal((close) => {
       const bind = (key, attrs = {}) => h('input', { value: form[key], oninput: (e) => (form[key] = e.target.value), ...attrs });
       const digits = (key) => bind(key, { inputmode: 'numeric', oninput: (e) => { e.target.value = e.target.value.replace(/\D/g, ''); form[key] = e.target.value; } });
-      const slotChips = h('div.chips');
-      const statusChips = h('div.chips');
-      const drawChoice = () => {
-        mount(slotChips, Object.entries(MEAL_SLOTS).map(([k, v]) => chip(v, form.slot === k, () => { form.slot = k; drawChoice(); })));
-        mount(statusChips, Object.entries(STATUS_LABELS).map(([k, v]) => chip(v, form.status === k, () => { form.status = k; drawChoice(); })));
-      };
+      const choices = h('div.stack.tight');
+      const drawChoice = () => mount(choices,
+        h('div.field', h('span.field-label', 'Vai trò trong bữa ăn'), h('div.chips', Object.entries(ROLES).map(([k, v]) => chip(v, form.role === k, () => {
+          form.role = k;
+          if (k === 'SNACK') form.slots = ['SNACK'];
+          else if (form.slots.includes('SNACK')) form.slots = ['LUNCH', 'DINNER'];
+          drawChoice();
+        })))),
+        h('div.field', h('span.field-label', 'Dùng cho bữa'), h('div.chips', Object.entries(MEAL_SLOTS).map(([k, v]) => chip(v, form.slots.includes(k), () => {
+          form.slots = form.slots.includes(k) ? form.slots.filter((x) => x !== k) : [...form.slots, k];
+          drawChoice();
+        })))),
+        h('div.field', h('span.field-label', 'Khẩu vị'), h('div.chips', Object.entries(TAGS).map(([k, v]) => chip(v, form.tags.includes(k), () => {
+          form.tags = form.tags.includes(k) ? form.tags.filter((x) => x !== k) : [...form.tags, k];
+          drawChoice();
+        })))),
+        h('div.field', h('span.field-label', 'Trạng thái hiển thị'), h('div.chips', Object.entries(STATUS_LABELS).map(([k, v]) => chip(v, form.status === k, () => { form.status = k; drawChoice(); })))));
       drawChoice();
 
+      // Xem trước giá / dinh dưỡng mỗi phần, tính giống hệt server
+      const preview = h('div.card.soft.row.wrap', { style: { gap: '16px' } });
+      const drawPreview = () => {
+        let price = 0;
+        let kcal = 0;
+        let protein = 0;
+        for (const row of form.ingredients) {
+          const amount = parseAmount(row.amount) ?? 0;
+          const c = byId.get(row.ingredientId);
+          if (c) {
+            price += amount * c.unitPrice;
+            if (c.nutrition) {
+              kcal += (c.nutrition.kcal * amount) / (c.nutrition.per || 1);
+              protein += (c.nutrition.protein * amount) / (c.nutrition.per || 1);
+            }
+          } else if (row.legacy) {
+            price += amount * (row.legacy.unitPrice ?? 0);
+          }
+        }
+        mount(preview,
+          h('div', h('div.muted.small', 'Giá mỗi phần'), h('strong', formatVnd(Math.round(price / 100) * 100))),
+          h('div', h('div.muted.small', 'Năng lượng'), h('strong', `${Math.round(kcal)} kcal`)),
+          h('div', h('div.muted.small', 'Đạm'), h('strong', `${Math.round(protein)} g`)),
+          h('div.muted.small', { style: { flex: '1 1 200px' } }, 'Tự tính từ danh mục nguyên liệu – sửa giá ở mục Nguyên liệu thì mọi món tự cập nhật.'));
+      };
+
+      const options = [...catalog].sort((a, b) => a.name.localeCompare(b.name, 'vi'));
       const rows = h('div.stack');
-      const drawRows = () => mount(rows, form.ingredients.map((ing, idx) => {
-        const groupChips = h('div.chips');
-        const drawGroups = () => mount(groupChips, Object.entries(FOOD_GROUPS).map(([k, v]) => chip(v, ing.group === k, () => { ing.group = k; drawGroups(); })));
-        drawGroups();
-        const inp = (key, attrs = {}) => h('input.input', { value: ing[key], oninput: (e) => (ing[key] = e.target.value), ...attrs });
-        return h('div.ing-row',
-          h('div.row',
-            h('div', { style: { flex: 1 } }, field('Tên nguyên liệu', inp('name'))),
-            form.ingredients.length > 1 && h('button.icon-btn.plain.danger', {
-              type: 'button', title: 'Xóa dòng', 'aria-label': 'Xóa dòng', style: { alignSelf: 'flex-end' },
-              onclick: () => { form.ingredients.splice(idx, 1); drawRows(); },
-            }, icon('close', 18))),
-          h('div.grid-3', { style: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' } },
-            field('SL', inp('amount', { inputmode: 'decimal' })),
-            field('Đơn vị', inp('unit')),
-            field('Đơn giá', inp('unitPrice', { inputmode: 'numeric', oninput: (e) => { e.target.value = e.target.value.replace(/\D/g, ''); ing.unitPrice = e.target.value; } }))),
-          groupChips);
+      const drawRows = () => mount(rows, form.ingredients.map((row, idx) => {
+        const select = h('select.input', {
+          onchange: (e) => { row.ingredientId = e.target.value; row.legacy = null; drawRows(); drawPreview(); },
+        },
+        h('option', { value: '' }, row.legacy ? `${row.legacy.name} (ngoài danh mục)` : '— Chọn nguyên liệu —'),
+        options.map((c) => h('option', { value: c.id, selected: c.id === row.ingredientId }, `${c.name} (${formatVnd(c.unitPrice)}/${c.unit})`)));
+        const unit = byId.get(row.ingredientId)?.unit ?? row.legacy?.unit ?? '';
+        return h('div.row', { style: { alignItems: 'flex-end', gap: '8px' } },
+          h('div', { style: { flex: 3, minWidth: 0 } }, field(`Nguyên liệu ${idx + 1}`, select)),
+          h('div', { style: { flex: 1 } }, field(`Lượng/phần${unit ? ` (${unit})` : ''}`, h('input.input', {
+            value: row.amount, inputmode: 'decimal', oninput: (e) => { row.amount = e.target.value; drawPreview(); },
+          }))),
+          form.ingredients.length > 1 && h('button.icon-btn.plain.danger', {
+            type: 'button', title: 'Xóa dòng', 'aria-label': 'Xóa dòng',
+            onclick: () => { form.ingredients.splice(idx, 1); drawRows(); drawPreview(); },
+          }, icon('close', 18)));
       }));
       drawRows();
+      drawPreview();
+
+      const steps = h('textarea.input', { rows: 6, placeholder: 'Mỗi dòng là một bước, ví dụ:\nThịt thái miếng, ướp nước mắm 15 phút\nPhi hành, cho thịt vào đảo săn', oninput: (e) => (form.steps = e.target.value) });
+      steps.value = form.steps;
 
       const error = h('p.form-error.hidden');
       const fail = (msg) => { showFormError(error, msg); error.scrollIntoView({ block: 'nearest' }); };
@@ -137,26 +186,24 @@ export default async function recipesSection(ctx) {
         e.preventDefault();
         error.classList.add('hidden');
         const minutes = Number(form.minutes) || 0;
-        const calories = Number(form.calories) || 0;
-        const price = Number(form.price) || 0;
         if (!form.name.trim()) return fail('Vui lòng nhập tên món ăn');
-        if (minutes <= 0 || calories <= 0 || price <= 0) return fail('Thời gian, calo và giá phải lớn hơn 0');
-        // Báo rõ dòng nguyên liệu nào sai thay vì bỏ qua im lặng
+        if (minutes <= 0) return fail('Thời gian nấu phải lớn hơn 0');
+        if (!form.slots.length) return fail('Chọn ít nhất 1 bữa dùng món này');
         const ingredients = [];
-        for (const [index, i] of form.ingredients.entries()) {
-          const row = `Dòng nguyên liệu ${index + 1}`;
-          const amount = parseAmount(i.amount);
-          if (!i.name.trim()) return fail(`${row}: thiếu tên nguyên liệu`);
-          if (amount === null || amount <= 0) return fail(`${row}: số lượng phải lớn hơn 0`);
-          if (!i.unit.trim()) return fail(`${row}: thiếu đơn vị`);
-          if (i.unitPrice === '' || !(Number(i.unitPrice) > 0)) return fail(`${row}: đơn giá phải lớn hơn 0`);
-          ingredients.push({ name: i.name.trim(), amount, unit: i.unit.trim(), group: i.group, unitPrice: Number(i.unitPrice) });
+        for (const [index, row] of form.ingredients.entries()) {
+          const amount = parseAmount(row.amount);
+          if (amount === null || amount <= 0) return fail(`Nguyên liệu ${index + 1}: lượng phải lớn hơn 0`);
+          if (row.ingredientId) ingredients.push({ ingredientId: row.ingredientId, amount });
+          else if (row.legacy) ingredients.push({ ...row.legacy, amount });
+          else return fail(`Nguyên liệu ${index + 1}: chưa chọn nguyên liệu`);
         }
         if (!ingredients.length) return fail('Cần ít nhất 1 nguyên liệu');
+        const stepList = form.steps.split('\n').map((x) => x.trim()).filter(Boolean);
+        if (!stepList.length) return fail('Nhập cách nấu (mỗi dòng một bước) để người dùng nấu được');
 
         const body = {
-          name: form.name.trim(), slot: form.slot, minutes, pricePerServing: price, calories, ingredients,
-          status: form.status, imageUrl: form.imageUrl.trim() || null,
+          name: form.name.trim(), role: form.role, slots: form.slots, slot: form.slots[0], tags: form.tags, minutes,
+          ingredients, steps: stepList, status: form.status, imageUrl: form.imageUrl.trim() || null,
         };
         withBusy(submit, async () => {
           try {
@@ -180,22 +227,19 @@ export default async function recipesSection(ctx) {
         h('h3.modal-title', editing ? 'Chỉnh sửa món ăn' : 'Thêm món ăn mới'),
         field('Tên món ăn *', bind('name', { placeholder: 'VD: Canh chua cá lóc' })),
         !editing && field('Mã món (để trống tự tạo từ tên)', bind('id', { placeholder: 'canh-chua-ca-loc' })),
-        h('div.field', h('span.field-label', 'Bữa ăn'), slotChips),
-        h('div.field', h('span.field-label', 'Trạng thái hiển thị'), statusChips),
-        h('div.grid-3', { style: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' } },
-          field('Phút', digits('minutes')),
-          field('Kcal', digits('calories')),
-          field('Giá mỗi khẩu phần (VNĐ)', digits('price'))),
-        field('Link ảnh món ăn (URL https://... tùy chọn)', bind('imageUrl', { placeholder: 'Để trống để tự dùng ảnh minh họa theo món' })),
+        choices,
+        h('div.grid-2', field('Thời gian nấu (phút)', digits('minutes')), field('Link ảnh (tùy chọn)', bind('imageUrl', { placeholder: 'https://…' }))),
         h('hr.divider'),
         h('div.row.between',
-          h('strong', 'Nguyên liệu định lượng'),
+          h('strong', 'Nguyên liệu cho 1 phần ăn'),
           h('button.link-btn', {
             type: 'button',
             style: { color: 'var(--forest-mid)' },
-            onclick: () => { form.ingredients.push({ name: '', amount: '100', unit: 'g', group: 'PROTEIN', unitPrice: '100' }); drawRows(); },
-          }, '+ Thêm dòng')),
+            onclick: () => { form.ingredients.push({ ingredientId: '', legacy: null, amount: '' }); drawRows(); },
+          }, '+ Thêm nguyên liệu')),
         rows,
+        preview,
+        field('Cách nấu *', steps, 'Mỗi dòng một bước'),
         error,
         h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Hủy'), submit));
     }, { wide: true });

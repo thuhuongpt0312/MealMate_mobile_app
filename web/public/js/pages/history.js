@@ -56,7 +56,7 @@ export default function render(container) {
     const [latest, ...rest] = items;
     const today = todayApi();
     const isCurrent = latest.startDate <= today && today <= latest.endDate;
-    const mealCount = latest.days.reduce((s, d) => s + d.meals.length, 0);
+    const mealCount = latest.days.reduce((s, d) => s + (d.slots ? d.slots.length : d.meals.length), 0);
     const activeId = session.activePlanId ?? latest.id;
     const viewing = h('span.badge.mint', 'Đang xem');
 

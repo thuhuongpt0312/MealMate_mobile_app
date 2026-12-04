@@ -64,6 +64,52 @@ export const auth = {
 
 export const meta = () => api('/meta');
 
+/** Trợ lý AI (Gemini chạy phía server, làm thay người dùng các thao tác trong app). */
+export const assistant = {
+  status: () => api('/assistant/status'),
+  chat: (body) => api('/assistant/chat', { method: 'POST', body }),
+  /** Như chat nhưng nhận tiến trình trực tiếp: onEvent({ type: 'tool' | 'action', … }). Trả về kết quả cuối. */
+  async chatStream(body, onEvent) {
+    const token = session.token;
+    let res;
+    try {
+      res = await fetch('/api/assistant/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson', ...(token && { Authorization: `Bearer ${token}` }) },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, 'Không kết nối được máy chủ. Kiểm tra server và thử lại.');
+    }
+    // Lỗi trước khi bắt đầu stream (401, 429, 503…): xử lý chung như mọi API khác
+    if (!res.ok || !res.headers.get('content-type')?.includes('ndjson')) {
+      if (res.status === 401 && token && token === session.token) session.clear('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      throw new ApiError(res.status, data.error ?? `Lỗi phản hồi từ máy chủ (${res.status})`, data.details, data.code);
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (value) buffer += value;
+      const lines = buffer.split('\n');
+      buffer = done ? '' : lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === 'done') return event.result;
+        if (event.type === 'error') throw new ApiError(event.status, event.error, event.details, event.code);
+        onEvent(event);
+      }
+      if (done) throw new ApiError(0, 'Mất kết nối với trợ lý giữa chừng. Kiểm tra lại dữ liệu rồi thử lại.');
+    }
+  },
+  reset: (conversationId) => api(`/assistant/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' }),
+  /** Bấm nút trên thẻ của trợ lý: server chạy ngay các thao tác đã gắn với nút. */
+  runAction: (actionId, body) => api(`/assistant/actions/${encodeURIComponent(actionId)}`, { method: 'POST', body }),
+};
+
 export const me = {
   updateProfile: (name) => api('/me/profile', { method: 'PATCH', body: { name } }),
   notifications: () => api('/me/notifications'),
@@ -73,7 +119,21 @@ export const me = {
   addPantry: (item) => api('/me/pantry', { method: 'POST', body: item }),
   updatePantry: (id, patch) => api(`/me/pantry/${id}`, { method: 'PATCH', body: patch }),
   deletePantry: (id) => api(`/me/pantry/${id}`, { method: 'DELETE' }),
+  /** Quét hóa đơn / ảnh đồ mua (data URL) → bản nháp chờ xác nhận, chưa ghi gì vào tủ */
+  scanPantry: (image) => api('/me/pantry/scan', { method: 'POST', body: { image } }),
+  /** Xác nhận bản quét: items = các dòng giữ lại [{ key, amount?, unit?, expiresOn? }] → { added, purchase, ticked } */
+  commitScan: (id, items) => api(`/me/pantry/scan/${encodeURIComponent(id)}/commit`, { method: 'POST', body: { items } }),
+  purchases: (params = {}) => api(`/me/purchases${qs(params)}`),
+  /** Nhập nhanh 1 dòng: "trứng 10, 4 quả cà chua, 3 lạng thịt" → { added, unknown } */
+  quickPantry: (text) => api('/me/pantry/quick', { method: 'POST', body: { text } }),
+  /** Gợi ý 1 bữa, ưu tiên món nấu được ngay bằng đồ trong tủ: { slot, servings?, limit? } */
+  suggestMeals: (body) => api('/me/meal-suggestions', { method: 'POST', body }),
+  /** Ước tính chi phí tối thiểu / thoải mái theo tùy chọn hiện tại. */
+  estimate: (params = {}) => api(`/me/plan-estimate${qs(params)}`),
 };
+
+/** Danh mục nguyên liệu chuẩn (gợi ý tên khi nhập tủ bếp). */
+export const ingredients = () => api('/ingredients');
 
 export const recipes = {
   list: (params = {}) => api(`/recipes${qs(params)}`),
@@ -89,6 +149,12 @@ export const plans = {
   addShopping: (id, item) => api(`/meal-plans/${id}/shopping-list`, { method: 'POST', body: item }),
   setBought: (id, itemId, bought) => api(`/meal-plans/${id}/shopping-list/${itemId}`, { method: 'PATCH', body: { bought } }),
   deleteShopping: (id, itemId) => api(`/meal-plans/${id}/shopping-list/${itemId}`, { method: 'DELETE' }),
+  rebuildShopping: (id) => api(`/meal-plans/${id}/shopping-list/rebuild`, { method: 'POST' }),
+  alternatives: (id, date, slot) => api(`/meal-plans/${id}/days/${date}/slots/${slot}/alternatives`),
+  swap: (id, date, slot, dishes) => api(`/meal-plans/${id}/days/${date}/slots/${slot}`, { method: 'PUT', body: { dishes } }),
+  /** Chọn nhanh 1 mâm cho 1 bữa (gắn vào thực đơn đang có hoặc tạo thực đơn 1 bữa): { slot, dishes, servings?, date? } */
+  choose: (body) => api('/meal-plans/choose', { method: 'POST', body }),
+  setCooked: (id, date, slot, cooked) => api(`/meal-plans/${id}/days/${date}/slots/${slot}/cooked`, { method: 'PUT', body: { cooked } }),
 };
 
 export const admin = {

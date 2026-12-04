@@ -17,6 +17,12 @@ import {
  * Khi chạy unit test (`NODE_TEST_CONTEXT`), tự động chạy thuần trong RAM để test độc lập.
  */
 const IS_TEST = Boolean(process.env.NODE_TEST_CONTEXT);
+/**
+ * Phiên bản cấu trúc dữ liệu. v2: catalog nguyên liệu có quy cách mua/hạn dùng/dinh dưỡng,
+ * công thức tham chiếu catalog và có cách nấu, tủ bếp có hạn dùng.
+ * Đọc file cũ (chưa có schemaVersion) thì thay catalog + công thức mẫu bằng bản mới, giữ nguyên tài khoản, thực đơn, tủ bếp.
+ */
+const SCHEMA_VERSION = 3; // 3: thêm purin + muối vào danh mục (lọc món theo sức khỏe)
 const DB_PATH = fileURLToPath(new URL('../../data/db.json', import.meta.url));
 
 function createState() {
@@ -32,6 +38,8 @@ function createState() {
     settings: defaultSystemSettings(),
     notifications: seedNotifications(),
     auditLogs: [],       // { id, adminEmail, action, target, detail, createdAt }
+    purchases: [],       // lần mua thật (quét hóa đơn / ảnh): { id, userId, kind, store, date, total, items[], createdAt }
+    priceObservations: [], // giá thật từ hóa đơn: { ingredientId, unitPrice, date, store, userId }
   };
 }
 
@@ -49,18 +57,22 @@ function loadPersistedState() {
   }
   {
     const fresh = createState();
+    const outdated = raw.schemaVersion !== SCHEMA_VERSION;
+    if (outdated) console.log('Dữ liệu cũ: cập nhật danh mục nguyên liệu và kho công thức lên phiên bản mới.');
     return {
       users: Array.isArray(raw.users) ? raw.users : fresh.users,
       sessions: new Map(Array.isArray(raw.sessions) ? raw.sessions : []),
       preferences: new Map(Array.isArray(raw.preferences) ? raw.preferences : []),
       pantry: new Map(Array.isArray(raw.pantry) ? raw.pantry : []),
-      recipes: Array.isArray(raw.recipes) && raw.recipes.length ? raw.recipes : fresh.recipes,
-      ingredients: Array.isArray(raw.ingredients) && raw.ingredients.length ? raw.ingredients : fresh.ingredients,
+      recipes: !outdated && Array.isArray(raw.recipes) && raw.recipes.length ? raw.recipes : fresh.recipes,
+      ingredients: !outdated && Array.isArray(raw.ingredients) && raw.ingredients.length ? raw.ingredients : fresh.ingredients,
       mealPlans: Array.isArray(raw.mealPlans) ? raw.mealPlans : [],
       shoppingLists: new Map(Array.isArray(raw.shoppingLists) ? raw.shoppingLists : []),
       settings: raw.settings ? { ...fresh.settings, ...raw.settings } : fresh.settings,
       notifications: Array.isArray(raw.notifications) ? raw.notifications : fresh.notifications,
       auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
+      purchases: Array.isArray(raw.purchases) ? raw.purchases : [],
+      priceObservations: Array.isArray(raw.priceObservations) ? raw.priceObservations : [],
     };
   }
 }
@@ -72,6 +84,7 @@ function persist() {
   try {
     mkdirSync(dirname(DB_PATH), { recursive: true });
     const serialized = {
+      schemaVersion: SCHEMA_VERSION,
       users: state.users,
       sessions: [...state.sessions.entries()],
       preferences: [...state.preferences.entries()],
@@ -83,6 +96,8 @@ function persist() {
       settings: state.settings,
       notifications: state.notifications,
       auditLogs: state.auditLogs,
+      purchases: state.purchases,
+      priceObservations: state.priceObservations,
     };
     // Ghi ra file tạm rồi đổi tên: nếu tiến trình chết giữa chừng thì db.json cũ vẫn nguyên vẹn
     const tmp = `${DB_PATH}.tmp`;
@@ -155,7 +170,8 @@ export const store = {
   },
 
   // --- Tùy chọn cá nhân, tủ bếp ---
-  getPreferences: (userId) => state.preferences.get(userId) ?? defaultPreferences(),
+  /** Tùy chọn của người dùng, bổ sung giá trị mặc định cho trường mới (tài khoản tạo từ bản cũ). */
+  getPreferences: (userId) => ({ ...defaultPreferences(), ...(state.preferences.get(userId) ?? {}) }),
   setPreferences(userId, prefs) {
     state.preferences.set(userId, prefs);
     persist();
@@ -217,11 +233,34 @@ export const store = {
     return deleted;
   },
 
+  // --- Chi tiêu thật & giá thật (từ hóa đơn / ảnh đồ mua) ---
+  addPurchase(purchase) {
+    state.purchases.push(purchase);
+    persist();
+    return purchase;
+  },
+  listPurchases: (userId) => state.purchases.filter((p) => p.userId === userId),
+  addPriceObservations(rows) {
+    if (!rows.length) return;
+    state.priceObservations.push(...rows);
+    // Giữ tối đa 20.000 dòng gần nhất
+    if (state.priceObservations.length > 20_000) state.priceObservations.splice(0, state.priceObservations.length - 20_000);
+    persist();
+  },
+  listPriceObservations: (ingredientId) => state.priceObservations.filter((o) => o.ingredientId === ingredientId),
+
   // --- Thực đơn tuần, danh sách mua sắm ---
   listMealPlans: (userId) => (userId ? state.mealPlans.filter((p) => p.userId === userId) : state.mealPlans),
   findMealPlan: (id) => state.mealPlans.find((p) => p.id === id),
   addMealPlan(plan) {
     state.mealPlans.push(plan);
+    persist();
+    return plan;
+  },
+  /** Lưu thay đổi của một thực đơn đã sửa tại chỗ (đổi món, đánh dấu đã nấu). */
+  saveMealPlan(plan) {
+    const index = state.mealPlans.findIndex((p) => p.id === plan.id);
+    if (index >= 0) state.mealPlans[index] = plan;
     persist();
     return plan;
   },

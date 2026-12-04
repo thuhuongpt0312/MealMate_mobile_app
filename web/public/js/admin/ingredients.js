@@ -36,7 +36,12 @@ export default async function ingredientsSection(ctx) {
     mount(list, h('div.grid-auto', items.map((ing) => h('div.card.row.top',
       h('div', { style: { flex: 1, minWidth: 0 } },
         h('div.row.wrap', { style: { gap: '8px' } }, h('strong', ing.name), badge(FOOD_GROUPS[ing.group] ?? ing.group, 'mint')),
-        h('div.muted.small', { style: { marginTop: '4px' } }, `Ngăn mát: ${ing.shelfLifeFridgeDays} ngày • Ngăn đông: ${ing.shelfLifeFreezerDays} ngày`),
+        h('div.muted.small', { style: { marginTop: '4px' } }, `Ngăn mát: ${ing.shelfLifeFridgeDays} ngày • Ngăn đông: ${ing.shelfLifeFreezerDays} ngày`
+          + (ing.buyStep ? ` • Mua theo ${ing.buyStep} ${ing.unit}` : '')),
+        h('div.muted.small', ing.nutrition
+          ? `${ing.nutrition.kcal} kcal • ${ing.nutrition.protein} g đạm / ${ing.nutrition.per} ${ing.unit}`
+          : 'Chưa có dữ liệu dinh dưỡng',
+        ing.staple ? ' • Gia vị cơ bản' : '', ing.buyFresh ? ' • Mua trong ngày' : ''),
         h('div.bold', { style: { color: 'var(--forest-mid)', marginTop: '4px' } }, `${formatVnd(ing.unitPrice)} / ${ing.unit}`)),
       h('button.icon-btn.plain', { title: 'Sửa', 'aria-label': 'Sửa nguyên liệu', style: { color: 'var(--forest-mid)' }, onclick: () => openEditor(ing) }, icon('edit', 18)),
       h('button.icon-btn.plain.danger', {
@@ -67,7 +72,14 @@ export default async function ingredientsSection(ctx) {
       group: ing?.group ?? 'PROTEIN',
       fridge: String(ing?.shelfLifeFridgeDays ?? 5),
       freezer: String(ing?.shelfLifeFreezerDays ?? 30),
+      buyStep: String(ing?.buyStep ?? 0),
+      per: String(ing?.nutrition?.per ?? (['g', 'ml'].includes(ing?.unit ?? 'g') ? 100 : 1)),
+      kcal: String(ing?.nutrition?.kcal ?? ''),
+      protein: String(ing?.nutrition?.protein ?? ''),
+      carb: String(ing?.nutrition?.carb ?? ''),
+      fat: String(ing?.nutrition?.fat ?? ''),
     };
+    const decimal = (v) => Number(String(v).replace(',', '.'));
     modal((close) => {
       const bind = (key, numeric = false) => h('input', {
         value: form[key],
@@ -94,7 +106,15 @@ export default async function ingredientsSection(ctx) {
             unitPrice: Number(form.unitPrice) || 0,
             shelfLifeFridgeDays: Number(form.fridge) || 0,
             shelfLifeFreezerDays: Number(form.freezer) || 0,
+            buyStep: decimal(form.buyStep) || 0,
           };
+          const nutritionFields = [form.kcal, form.protein, form.carb, form.fat];
+          if (nutritionFields.every((v) => String(v).trim() !== '')) {
+            body.nutrition = { per: decimal(form.per) || 1, kcal: decimal(form.kcal), protein: decimal(form.protein), carb: decimal(form.carb), fat: decimal(form.fat) };
+            if (Object.values(body.nutrition).some((v) => !Number.isFinite(v) || v < 0)) return fail('Dinh dưỡng phải là số không âm');
+          } else if (nutritionFields.some((v) => String(v).trim() !== '')) {
+            return fail('Nhập đủ 4 chỉ số dinh dưỡng (kcal, đạm, tinh bột, béo) hoặc để trống cả 4');
+          }
           if (!body.name || !body.unit) return fail('Vui lòng nhập đầy đủ tên và đơn vị');
           if (body.unitPrice <= 0) return fail('Đơn giá phải lớn hơn 0');
           withBusy(submit, async () => {
@@ -110,11 +130,15 @@ export default async function ingredientsSection(ctx) {
           });
         },
       },
-      h('h3.modal-title', editing ? 'Cập nhật giá & hạn bảo quản' : 'Thêm nguyên liệu chuẩn'),
+      h('h3.modal-title', editing ? 'Cập nhật giá, quy cách & dinh dưỡng' : 'Thêm nguyên liệu chuẩn'),
       field('Tên nguyên liệu *', bind('name')),
       h('div.grid-2', field('Đơn vị (g, quả, bó)', bind('unit')), field('Đơn giá (VNĐ)', bind('unitPrice', true))),
       h('div.field', h('span.field-label', 'Nhóm thực phẩm'), groupChips),
       h('div.grid-2', field('Ngăn mát (ngày)', bind('fridge', true)), field('Ngăn đông (ngày)', bind('freezer', true))),
+      field('Quy cách mua (lượng nhỏ nhất bán ngoài chợ, 0 = mua lẻ đúng lượng)', bind('buyStep'), 'VD: thịt 100 (g/lạng), gạo 1000 (g), nước mắm 500 (ml)'),
+      h('strong', 'Dinh dưỡng'),
+      h('div.grid-3', { style: { gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' } },
+        field(`Cho (${form.unit})`, bind('per')), field('kcal', bind('kcal')), field('Đạm (g)', bind('protein')), field('Tinh bột (g)', bind('carb')), field('Béo (g)', bind('fat'))),
       error,
       h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Hủy'), submit));
     });

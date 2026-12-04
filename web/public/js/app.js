@@ -1,4 +1,5 @@
 // Điều hướng (hash router) và khung giao diện của MealMate Web.
+import { initAssistant } from './assistant.js';
 import { session } from './state.js';
 import { h, icon, mount } from './util.js';
 import { closeAllModals, errorView, loadingView } from './ui.js';
@@ -28,6 +29,7 @@ const ROUTES = [
   { path: '/admin/:tab', page: 'admin', admin: true, bare: true },
 ];
 
+// Tab chính theo vòng dùng hằng ngày: hôm nay ăn gì → tủ bếp có gì → đi chợ phần thiếu
 export const TABS = [
   { path: '/home', label: 'Trang chủ', icon: 'home' },
   { path: '/plan', label: 'Thực đơn', icon: 'calendar' },
@@ -112,6 +114,7 @@ async function render() {
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
   closeAllModals();
+  assistantWidget.sync({ show: !found.route.bare && !found.route.public });
 
   let container;
   if (found.route.bare) {
@@ -134,6 +137,15 @@ async function render() {
     if (token === renderToken) mount(container, errorView(`Không tải được trang: ${err.message}`, render));
   }
 }
+
+// Trợ lý AI: sau khi làm thay người dùng thì vẽ lại màn đang mở (giữ vị trí cuộn)
+const assistantWidget = initAssistant({
+  refresh: () => {
+    const y = window.scrollY;
+    render().then(() => requestAnimationFrame(() => window.scrollTo(0, y)));
+  },
+  navigate,
+});
 
 window.addEventListener('hashchange', render);
 // Đăng xuất hoặc token hết hạn (401) → quay về màn đăng nhập

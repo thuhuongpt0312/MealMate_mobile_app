@@ -50,20 +50,30 @@ export default function render(container) {
     mount(header, headerBar('Dinh dưỡng', { subtitle: `Thực đơn ${formatDateRange(plan.startDate, plan.endDate)}` }));
 
     const recipeOf = (id) => plan.recipes?.[id];
-    const target = targetFor(goal);
-    const daily = plan.days.map((d) => {
-      const date = parseApiDate(d.date);
-      return { label: date ? shortDay(date) : d.date.slice(-2), value: d.meals.reduce((s, id) => s + (recipeOf(id)?.calories ?? 0), 0) };
-    });
+    const n = plan.nutrition; // thực đơn mới: tính sẵn trên server theo đúng bữa nấu ở nhà
+    const target = n ? n.target.kcal : targetFor(goal);
+    const dayLabel = (iso) => {
+      const date = parseApiDate(iso);
+      return date ? shortDay(date) : iso.slice(-2);
+    };
+    const daily = n
+      ? n.perDay.map((d) => ({ label: dayLabel(d.date), value: d.kcal }))
+      : plan.days.map((d) => ({ label: dayLabel(d.date), value: d.meals.reduce((s, id) => s + (recipeOf(id)?.calories ?? 0), 0) }));
     const total = daily.reduce((s, d) => s + d.value, 0);
     const avg = Math.trunc(total / daily.length);
-    const balanced = daily.filter((d) => d.value >= target - 350 && d.value <= target + 350).length;
+    const balanced = daily.filter((d) => Math.abs(d.value - target) <= target * 0.15).length;
     const match = Math.min(120, Math.max(0, Math.trunc((avg / target) * 100)));
 
     const slotKcal = Object.fromEntries(SLOT_ORDER.map((s) => [s, 0]));
-    for (const d of plan.days) for (const id of d.meals) {
-      const r = recipeOf(id);
-      if (r && slotKcal[r.slot] !== undefined) slotKcal[r.slot] += r.calories;
+    for (const d of plan.days) {
+      // Thực đơn mới ghi rõ món thuộc bữa nào (món mặn có thể ăn trưa hoặc tối)
+      const entries = Array.isArray(d.slots) ? d.slots : d.meals.map((id) => ({ slot: recipeOf(id)?.slot, dishes: [id] }));
+      for (const { slot, dishes } of entries) {
+        for (const id of dishes) {
+          const r = recipeOf(id);
+          if (r && slotKcal[slot] !== undefined) slotKcal[slot] += r.calories;
+        }
+      }
     }
 
     return [
@@ -72,7 +82,14 @@ export default function render(container) {
         h('div.stack.tight',
           h('div', { style: { fontSize: '12px', letterSpacing: '.08em', opacity: 0.8 } }, goal.toUpperCase()),
           h('div', { style: { fontSize: '24px', fontWeight: 800 } }, `Trung bình ${avg} kcal/ngày`),
-          h('div', { style: { opacity: 0.85 } }, `${balanced}/${daily.length} ngày cân đối quanh ngưỡng ${target} kcal/người.`))),
+          h('div', { style: { opacity: 0.85 } }, `${balanced}/${daily.length} ngày trong khoảng ±15% mục tiêu ${target} kcal/người`
+            + (n && n.coveredShare < 0.99 ? ` (đã quy theo các bữa nấu ở nhà, cả ngày cần ${n.fullDayTarget.kcal} kcal).` : '.')))),
+      n && h('div.grid-3', { style: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' } },
+        h('div.card.stat', h('div.value', `${n.average.protein} g`), h('div.label', `Đạm/ngày (cần ${n.target.protein} g)`),
+          progressBar((n.average.protein / n.target.protein) * 100, n.average.protein < n.target.protein * 0.9 ? 'orange' : '')),
+        h('div.card.stat', h('div.value', `${n.average.vegGrams} g`), h('div.label', 'Rau củ/ngày (khuyến nghị ≥ 300 g)'),
+          progressBar((n.average.vegGrams / 300) * 100, n.average.vegGrams < 250 ? 'orange' : '')),
+        h('div.card.stat', h('div.value', `${n.average.carb} / ${n.average.fat} g`), h('div.label', 'Tinh bột / chất béo mỗi ngày'))),
       h('div.grid-2.collapse',
         h('section.card', h('div.card-title', 'Năng lượng mỗi ngày (kcal/người)'), barChart(daily)),
         h('section.card',

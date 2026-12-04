@@ -70,7 +70,7 @@ export default async function dashboard(ctx) {
       h('h3', { style: { color: 'var(--forest)' } }, `Thực đơn gần đây (${plans.total})`),
       recent.length
         ? h('div.card', h('div.list', recent.map((p) => {
-          const overBudget = p.budget && p.totalCost > p.budget;
+          const overBudget = p.budget && (p.netCost ?? p.totalCost) > p.budget;
           return h('div.list-row',
             h('div.grow',
               h('div.bold', p.userName || 'Người dùng'),

@@ -13,3 +13,6 @@ app/build/
 
 # Ảnh gốc tải từ Google Flow (đã nhập bằng tools/import-meal-photos.mjs)
 /meal-photos/
+
+# Khóa API cá nhân – không bao giờ commit
+/gg ai studio api key.txt

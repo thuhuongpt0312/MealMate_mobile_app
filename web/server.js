@@ -95,13 +95,25 @@ async function proxy(req, res) {
       body: chunks.length ? Buffer.concat(chunks) : undefined,
       redirect: 'manual',
     });
-    const body = Buffer.from(await upstream.arrayBuffer());
     const outHeaders = Object.fromEntries(
       [...upstream.headers].filter(([k]) => !['content-encoding', 'transfer-encoding', 'content-length', 'connection'].includes(k)),
     );
+    // Trợ lý AI gửi tiến trình từng dòng (NDJSON): chuyển tiếp ngay từng phần, không gom lại
+    if (upstream.headers.get('content-type')?.includes('application/x-ndjson') && upstream.body) {
+      res.writeHead(upstream.status, outHeaders);
+      for await (const chunk of upstream.body) res.write(chunk);
+      res.end();
+      return;
+    }
+    const body = Buffer.from(await upstream.arrayBuffer());
     res.writeHead(upstream.status, { ...outHeaders, 'Content-Length': body.length });
     res.end(body);
   } catch {
+    // Backend dừng giữa lúc đang stream: header đã gửi rồi, chỉ đóng kết nối (trình duyệt tự báo mất kết nối)
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
     res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: `Không kết nối được backend tại ${BACKEND_URL}` }));
   }

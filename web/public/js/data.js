@@ -41,4 +41,7 @@ export const favorites = {
     local.write('favorites', [...set]);
     return set.has(id);
   },
+  set(id, on) {
+    if (favorites.has(id) !== Boolean(on)) favorites.toggle(id);
+  },
 };

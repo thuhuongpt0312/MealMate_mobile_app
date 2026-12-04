@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { createApp } from '../src/app.js';
+import { seedRecipes } from '../src/data/seed.js';
 import { store } from '../src/data/store.js';
 import { DEFAULT_ADMIN, ensureDefaultAdmin } from '../src/services/auth.js';
 
@@ -88,7 +89,8 @@ describe('dữ liệu người dùng', () => {
     assert.equal(added.status, 201);
     assert.equal((await call('PATCH', `/me/pantry/${added.body.id}`, { token, body: { amount: 1 } })).body.amount, 1);
     assert.equal((await call('DELETE', `/me/pantry/${added.body.id}`, { token })).status, 204);
-    assert.equal((await call('GET', '/me/pantry', { token })).body.total, 6);
+    // Người dùng mới bắt đầu với tủ bếp trống (không còn dữ liệu giả lập)
+    assert.equal((await call('GET', '/me/pantry', { token })).body.total, 0);
   });
 
   it('cần đăng nhập', async () => {
@@ -149,8 +151,7 @@ describe('admin', () => {
     const overview = await call('GET', '/admin/dashboard/overview', { token: admin });
     assert.equal(overview.body.users.total, 1);
     assert.equal(overview.body.mealPlans.total, 1);
-    assert.equal(overview.body.recipes.byStatus.published, 50);
-    assert.equal(overview.body.recipes.byStatus.draft, 2);
+    assert.equal(overview.body.recipes.byStatus.published, seedRecipes().length);
   });
 
   it('khóa người dùng thì không đăng nhập được, không tự khóa mình', async () => {
