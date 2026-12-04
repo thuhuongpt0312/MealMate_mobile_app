@@ -202,4 +202,64 @@ describe('quét hóa đơn → tủ bếp', () => {
     assert.ok(pantry.some((p) => p.ingredientId === 'rau-muong' && p.source === 'photo'));
     assert.equal(store.listPriceObservations('rau-muong').length, 0);
   });
+
+  it('xác nhận mode=inventory: cất vào tủ (kể cả expiresOn=null), KHÔNG ghi chi tiêu, KHÔNG ghi giá, KHÔNG tick đi chợ', async () => {
+    const { token } = await register();
+    await call('PUT', '/me/preferences', { token, body: { mealSlots: ['DINNER'] } });
+    const plan = (await call('POST', '/meal-plans', { token, body: { days: 3, servings: 2 } })).body;
+    const beforeList = (await call('GET', `/meal-plans/${plan.id}/shopping-list`, { token })).body.items;
+
+    fakeModel({ classify: classifyMangTayDauPhu });
+    const draft = (await call('POST', '/me/pantry/scan', { token, body: { image: IMAGE } })).body;
+    const items = draft.items.map((i) => ({
+      key: i.key,
+      amount: i.amount,
+      unit: i.unit,
+      expiresOn: i.key === '0' ? null : i.expiresOn,
+    }));
+
+    const done = await call('POST', `/me/pantry/scan/${draft.id}/commit`, { token, body: { mode: 'inventory', items } });
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    assert.equal(done.body.added.length, 4);
+    assert.equal(done.body.purchase, null);
+    assert.equal(done.body.ticked, 0);
+
+    const pantry = (await call('GET', '/me/pantry', { token })).body.items;
+    const pork = pantry.find((p) => p.ingredientId === 'thit-heo-xay');
+    assert.ok(pork);
+    assert.equal(pork.expiresOn, null);
+    assert.equal(pork.purchaseId, undefined);
+    assert.ok(pantry.every((p) => !p.purchaseId));
+
+    const spending = (await call('GET', '/me/purchases', { token })).body;
+    assert.equal(spending.items.length, 0);
+    assert.equal(spending.total, 0);
+
+    assert.equal(store.listPriceObservations('thit-heo-xay').length, 0);
+    assert.equal(store.listPriceObservations('ca-chua').length, 0);
+    assert.equal(store.listPriceObservations('dau-hu').length, 0);
+
+    const afterList = (await call('GET', `/meal-plans/${plan.id}/shopping-list`, { token })).body.items;
+    assert.equal(afterList.filter((i) => i.bought).length, beforeList.filter((i) => i.bought).length);
+
+    assert.equal((await call('POST', `/me/pantry/scan/${draft.id}/commit`, { token, body: { mode: 'inventory', items } })).status, 409);
+  });
+
+  it('từ chối mode lạ và giữ tương thích mode=purchase với expiresOn=null', async () => {
+    const { token } = await register();
+    fakeModel({ classify: classifyMangTayDauPhu });
+    const draft = (await call('POST', '/me/pantry/scan', { token, body: { image: IMAGE } })).body;
+
+    assert.equal((await call('POST', `/me/pantry/scan/${draft.id}/commit`, { token, body: { mode: 'other', items: [] } })).status, 400);
+    assert.equal((await call('POST', `/me/pantry/scan/${draft.id}/commit`, { token, body: { mode: null, items: [] } })).status, 400);
+
+    const done = await call('POST', `/me/pantry/scan/${draft.id}/commit`, {
+      token,
+      body: { mode: 'purchase', items: [{ key: '0', amount: 352, unit: 'g', expiresOn: null }] },
+    });
+    assert.equal(done.status, 201, JSON.stringify(done.body));
+    assert.ok(done.body.purchase);
+    assert.equal(done.body.added[0].expiresOn, null);
+    assert.equal(store.listPriceObservations('thit-heo-xay').length, 1);
+  });
 });

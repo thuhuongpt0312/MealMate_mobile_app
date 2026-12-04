@@ -256,9 +256,9 @@ router.post('/pantry/scan', async (req, res) => {
   res.json(await scanPurchase(req.user.id, { data, mimeType }));
 });
 
-/** Xác nhận bản quét: { items: [{ key, amount?, unit?, expiresOn? }] } = các dòng giữ lại → { added, purchase, ticked } */
+/** Xác nhận bản quét: { mode?: 'purchase' | 'inventory', items: [{ key, amount?, unit?, expiresOn? }] } = các dòng giữ lại → { added, purchase, ticked } */
 router.post('/pantry/scan/:id/commit', (req, res) => {
-  res.status(201).json(commitPurchase(req.user.id, req.params.id, req.body?.items));
+  res.status(201).json(commitPurchase(req.user.id, req.params.id, req.body?.items, { mode: req.body?.mode }));
 });
 
 // --- Chi tiêu thật (từ hóa đơn / ảnh đã quét) ---

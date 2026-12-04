@@ -165,15 +165,19 @@ const median = (values) => {
   return s.length ? s[Math.floor((s.length - 1) / 2)] : 0;
 };
 
+const COMMIT_MODES = ['purchase', 'inventory'];
+
 /**
  * Xác nhận bản nháp: `edits` = các dòng người dùng giữ lại [{ key, amount?, unit?, expiresOn? }].
- * Cất vào tủ, ghi chi tiêu + giá thật, tick các món tương ứng chưa mua trong danh sách đi chợ.
+ * `mode`: 'purchase' (cất vào tủ, ghi chi tiêu + giá thật, tick danh sách đi chợ) hoặc
+ *         'inventory' (chỉ cất vào tủ đồ đang có sẵn, không ghi chi tiêu/giá/tick đi chợ).
  */
-export function commitPurchase(userId, draftId, edits) {
+export function commitPurchase(userId, draftId, edits, { mode = 'purchase' } = {}) {
   sweep();
   const draft = drafts.get(draftId);
   if (!draft || draft.userId !== userId) throw new HttpError(404, 'Bản quét đã hết hạn hoặc không tồn tại, hãy quét lại');
   if (draft.committed) throw new HttpError(409, 'Bản quét này đã được cất vào tủ');
+  if (!COMMIT_MODES.includes(mode)) throw new HttpError(400, 'mode phải là purchase hoặc inventory');
   if (!Array.isArray(edits)) throw new HttpError(400, 'items phải là danh sách các dòng giữ lại');
 
   const byKey = new Map(draft.items.map((i) => [i.key, i]));
@@ -190,8 +194,9 @@ export function commitPurchase(userId, draftId, edits) {
     kept.push({ ...item, amount: Math.round(amount * 100) / 100, unit: unit.trim(), expiresOn });
   }
 
-  const purchaseId = newId();
-  const source = draft.kind === 'groceries' ? 'photo' : 'receipt';
+  const isPurchase = mode === 'purchase';
+  const purchaseId = isPurchase ? newId() : null;
+  const source = !isPurchase ? 'photo' : draft.kind === 'groceries' ? 'photo' : 'receipt';
   const added = kept.map((item) => addPantryItem(userId, {
     name: item.name,
     amount: item.amount,
@@ -201,51 +206,54 @@ export function commitPurchase(userId, draftId, edits) {
     ...(item.frozen && { frozen: true }),
     addedOn: today(),
     source,
-    purchaseId,
+    ...(purchaseId && { purchaseId }),
   }));
 
-  // Chi tiêu thật + giá thật (giá lấy từ bản nháp server đọc, không lấy từ client)
-  const purchase = store.addPurchase({
-    id: purchaseId,
-    userId,
-    kind: draft.kind,
-    store: draft.store,
-    date: draft.date,
-    total: draft.total ?? (kept.reduce((s, i) => s + (i.price ?? 0), 0) || null),
-    items: kept.map(({ ingredientId, name, amount, unit, price }) => ({ ingredientId, name, amount, unit, price })),
-    createdAt: new Date().toISOString(),
-  });
-  const observations = [];
-  for (const item of kept) {
-    const ing = item.ingredientId && store.findIngredient(item.ingredientId);
-    const original = byKey.get(item.key);
-    if (!ing || !(original.price > 0)) continue;
-    const qty = toIngredientUnit(original.amount, original.unit, ing);
-    if (qty) observations.push({ ingredientId: ing.id, unitPrice: original.price / qty, date: draft.date, store: draft.store, userId });
-  }
-  store.addPriceObservations(observations);
-  // Nguyên liệu AI tạo: giá tham khảo = trung vị các lần mua thật gần nhất
-  for (const id of new Set(observations.map((o) => o.ingredientId))) {
-    const ing = store.findIngredient(id);
-    if (ing?.source !== 'ai') continue;
-    const recent = store.listPriceObservations(id).slice(-20).map((o) => o.unitPrice);
-    store.updateIngredient(id, { unitPrice: Math.round(median(recent) * 100) / 100 });
-  }
-
-  // Tick "đã mua" các món tương ứng trong danh sách đi chợ còn dùng (không cất thêm vào tủ lần nữa)
-  const keptIds = new Set(kept.map((i) => i.ingredientId).filter(Boolean));
+  let purchase = null;
   let ticked = 0;
-  for (const plan of store.listMealPlans(userId)) {
-    if (plan.endDate && plan.endDate < draft.date) continue;
-    const list = store.getShoppingList(plan.id) ?? [];
-    let changed = false;
-    for (const row of list) {
-      if (row.bought || !row.ingredientId || !keptIds.has(row.ingredientId)) continue;
-      Object.assign(row, { bought: true, boughtVia: 'receipt', purchaseId });
-      ticked++;
-      changed = true;
+  if (isPurchase) {
+    // Chi tiêu thật + giá thật (giá lấy từ bản nháp server đọc, không lấy từ client)
+    purchase = store.addPurchase({
+      id: purchaseId,
+      userId,
+      kind: draft.kind,
+      store: draft.store,
+      date: draft.date,
+      total: draft.total ?? (kept.reduce((s, i) => s + (i.price ?? 0), 0) || null),
+      items: kept.map(({ ingredientId, name, amount, unit, price }) => ({ ingredientId, name, amount, unit, price })),
+      createdAt: new Date().toISOString(),
+    });
+    const observations = [];
+    for (const item of kept) {
+      const ing = item.ingredientId && store.findIngredient(item.ingredientId);
+      const original = byKey.get(item.key);
+      if (!ing || !(original.price > 0)) continue;
+      const qty = toIngredientUnit(original.amount, original.unit, ing);
+      if (qty) observations.push({ ingredientId: ing.id, unitPrice: original.price / qty, date: draft.date, store: draft.store, userId });
     }
-    if (changed) store.setShoppingList(plan.id, list);
+    store.addPriceObservations(observations);
+    // Nguyên liệu AI tạo: giá tham khảo = trung vị các lần mua thật gần nhất
+    for (const id of new Set(observations.map((o) => o.ingredientId))) {
+      const ing = store.findIngredient(id);
+      if (ing?.source !== 'ai') continue;
+      const recent = store.listPriceObservations(id).slice(-20).map((o) => o.unitPrice);
+      store.updateIngredient(id, { unitPrice: Math.round(median(recent) * 100) / 100 });
+    }
+
+    // Tick "đã mua" các món tương ứng trong danh sách đi chợ còn dùng (không cất thêm vào tủ lần nữa)
+    const keptIds = new Set(kept.map((i) => i.ingredientId).filter(Boolean));
+    for (const plan of store.listMealPlans(userId)) {
+      if (plan.endDate && plan.endDate < draft.date) continue;
+      const list = store.getShoppingList(plan.id) ?? [];
+      let changed = false;
+      for (const row of list) {
+        if (row.bought || !row.ingredientId || !keptIds.has(row.ingredientId)) continue;
+        Object.assign(row, { bought: true, boughtVia: 'receipt', purchaseId });
+        ticked++;
+        changed = true;
+      }
+      if (changed) store.setShoppingList(plan.id, list);
+    }
   }
 
   draft.committed = true;

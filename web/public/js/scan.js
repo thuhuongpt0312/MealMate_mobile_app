@@ -1,11 +1,18 @@
 // Quét hóa đơn / ảnh đồ vừa mua → màn xác nhận → cất vào tủ bếp.
 // Dùng ở Trang chủ, Tủ bếp và Đi chợ. Ảnh được thu nhỏ trên máy trước khi gửi; server không lưu ảnh.
-import { me } from './api.js';
+import { api, me } from './api.js';
 import { modal, toast } from './ui.js';
-import { formatVnd, h, icon, mount, parseAmount, todayApi } from './util.js';
+import { formatAmount, formatDayMonth, formatQuantity, formatVnd, h, icon, mount, parseAmount, parseApiDate, todayApi } from './util.js';
 
 const MAX_SIDE = 1600; // đủ nét để đọc chữ hóa đơn, ảnh gửi đi chỉ vài trăm KB
 const KIND_LABEL = { receipt: 'Hóa đơn', order: 'Đơn hàng online', groceries: 'Ảnh đồ mua', other: 'Ảnh' };
+const PURCHASE_KINDS = new Set(['groceries', 'receipt', 'order']);
+const isUnsure = (item) => !item.confident || !item.ingredientId;
+
+const MODE_HINT = {
+  purchase: 'Cất vào tủ, ghi chi tiêu và tick danh sách đi chợ.',
+  inventory: 'Chỉ cất vào tủ bếp, không ghi chi tiêu hay tick đi chợ.',
+};
 
 const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -31,19 +38,77 @@ async function prepareImage(file) {
   }
 }
 
-/** Màn xác nhận: bỏ dòng sai, sửa lượng / hạn dùng, rồi cất vào tủ. */
+/** Màn xác nhận: bỏ dòng sai, chạm vào dòng để sửa lượng / hạn dùng, chọn Vừa mua hoặc Đang có sẵn rồi cất vào tủ. */
 function reviewDraft(draft, { onDone }) {
-  const rows = draft.items.map((item) => ({
-    item,
-    keep: h('input.check', { type: 'checkbox', checked: true, 'aria-label': `Giữ ${item.name}` }),
-    amount: h('input.input.sm', { inputmode: 'decimal', value: String(item.amount).replace('.', ','), 'aria-label': `Số lượng ${item.name}` }),
-    unit: h('input.input.sm', { value: item.unit, 'aria-label': `Đơn vị ${item.name}`, maxlength: 20 }),
-    expires: h('input.input.sm', { type: 'date', value: item.expiresOn ?? '', min: todayApi(), 'aria-label': `Hạn dùng ${item.name}` }),
-  }));
+  let mode = PURCHASE_KINDS.has(draft.kind) ? 'purchase' : 'inventory';
+  const sorted = [...draft.items].sort((a, b) => Number(isUnsure(b)) - Number(isUnsure(a)));
+
+  const rows = sorted.map((item) => {
+    const keep = h('input.check', { type: 'checkbox', checked: true, 'aria-label': `Giữ ${item.name}` });
+    const amount = h('input.input.sm.scan-amt', { inputmode: 'decimal', value: formatAmount(item.amount), 'aria-label': `Số lượng ${item.name}` });
+    const unit = h('input.input.sm.scan-unit', { value: item.unit, 'aria-label': `Đơn vị ${item.name}`, maxlength: 20 });
+    const expires = h('input.input.sm', { type: 'date', value: item.expiresOn ?? '', min: todayApi(), 'aria-label': `Hạn dùng ${item.name}` });
+    const details = h('span.scan-details');
+    const summary = h('button.scan-summary', { type: 'button', 'aria-expanded': 'false' }, h('strong', item.name), details);
+    const clearExp = h('button.btn.ghost.sm.scan-clear-exp', { type: 'button', 'aria-label': `Bỏ hạn ${item.name}` }, 'Bỏ hạn');
+    const showMeta = item.text !== item.name || item.isNew || !item.ingredientId;
+    const edit = h('div.scan-edit.hidden',
+      showMeta && h('div.scan-meta',
+        item.text !== item.name && h('span.muted.tiny', item.text),
+        item.isNew && h('span.badge.teal', 'Mới'),
+        !item.ingredientId && h('span.badge.gray', 'Chưa nhận ra')),
+      h('div.scan-fields', amount, unit, h('label.scan-exp', h('span.muted.tiny', 'Hạn'), expires), clearExp));
+    const rowEl = h('div.scan-row', { class: isUnsure(item) ? 'unsure' : '' },
+      h('div.scan-head', keep, summary),
+      edit);
+
+    const updateSummary = () => {
+      const a = parseAmount(amount.value);
+      const u = unit.value.trim();
+      const qty = a !== null && a > 0 && u ? formatQuantity(a, u) : [amount.value.trim(), u].filter(Boolean).join(' ');
+      const exp = expires.value ? parseApiDate(expires.value) : null;
+      const parts = [qty, exp ? `hạn ${formatDayMonth(exp)}` : null, item.price ? formatVnd(item.price) : null].filter(Boolean);
+      details.textContent = parts.length ? ` · ${parts.join(' · ')}` : '';
+      clearExp.classList.toggle('hidden', !expires.value);
+    };
+    const setExpanded = (open) => {
+      edit.classList.toggle('hidden', !open);
+      rowEl.classList.toggle('expanded', open);
+      summary.setAttribute('aria-expanded', String(open));
+    };
+
+    updateSummary();
+    summary.addEventListener('click', () => setExpanded(edit.classList.contains('hidden')));
+    clearExp.addEventListener('click', () => {
+      expires.value = '';
+      updateSummary();
+    });
+    for (const input of [amount, unit, expires]) {
+      input.addEventListener('input', updateSummary);
+      input.addEventListener('change', updateSummary);
+    }
+
+    return { item, keep, amount, unit, expires, rowEl, setExpanded };
+  });
 
   modal((close) => {
     const error = h('p.form-error.hidden', { role: 'alert' });
     const submit = h('button.btn.primary', { type: 'button' });
+    const purchaseBtn = h('button', { type: 'button' }, 'Vừa mua');
+    const inventoryBtn = h('button', { type: 'button' }, 'Đang có sẵn');
+    const modeHint = h('p.muted.tiny');
+
+    const updateMode = () => {
+      purchaseBtn.classList.toggle('active', mode === 'purchase');
+      inventoryBtn.classList.toggle('active', mode === 'inventory');
+      purchaseBtn.setAttribute('aria-pressed', String(mode === 'purchase'));
+      inventoryBtn.setAttribute('aria-pressed', String(mode === 'inventory'));
+      modeHint.textContent = MODE_HINT[mode];
+    };
+    purchaseBtn.addEventListener('click', () => { mode = 'purchase'; updateMode(); });
+    inventoryBtn.addEventListener('click', () => { mode = 'inventory'; updateMode(); });
+    updateMode();
+
     const count = () => rows.filter((r) => r.keep.checked).length;
     const updateSubmit = () => {
       const n = count();
@@ -51,7 +116,7 @@ function reviewDraft(draft, { onDone }) {
       mount(submit, icon('fridge', 18), n ? `Cất ${n} món vào tủ` : 'Chọn ít nhất 1 món');
     };
     rows.forEach((r) => r.keep.addEventListener('change', () => {
-      r.keep.closest('.scan-row').classList.toggle('off', !r.keep.checked);
+      r.rowEl.classList.toggle('off', !r.keep.checked);
       updateSubmit();
     }));
     updateSubmit();
@@ -62,6 +127,7 @@ function reviewDraft(draft, { onDone }) {
         if (!r.keep.checked) continue;
         const amount = parseAmount(r.amount.value);
         if (amount === null || amount <= 0) {
+          r.setExpanded(true);
           error.textContent = `Số lượng của "${r.item.name}" phải lớn hơn 0`;
           error.classList.remove('hidden');
           r.amount.focus();
@@ -69,6 +135,7 @@ function reviewDraft(draft, { onDone }) {
         }
         const unit = r.unit.value.trim();
         if (!unit) {
+          r.setExpanded(true);
           error.textContent = `Nhập đơn vị cho "${r.item.name}"`;
           error.classList.remove('hidden');
           r.unit.focus();
@@ -78,9 +145,15 @@ function reviewDraft(draft, { onDone }) {
       }
       submit.disabled = true;
       try {
-        const { added, ticked } = await me.commitScan(draft.id, items);
+        const { added, ticked } = await api(`/me/pantry/scan/${encodeURIComponent(draft.id)}/commit`, {
+          method: 'POST',
+          body: { mode, items },
+        });
         close();
-        toast(`Đã cất ${added.length} món vào tủ` + (ticked ? `, tick ${ticked} món trong danh sách đi chợ` : ''), 'success');
+        toast(
+          `Đã cất ${added.length} món vào tủ` + (mode === 'purchase' && ticked ? `, tick ${ticked} món trong danh sách đi chợ` : ''),
+          'success',
+        );
         onDone?.(added);
       } catch (err) {
         submit.disabled = false;
@@ -92,23 +165,18 @@ function reviewDraft(draft, { onDone }) {
     });
 
     const total = draft.total ?? draft.items.reduce((s, i) => s + (i.price ?? 0), 0);
-    const unsure = draft.items.filter((i) => !i.confident || !i.ingredientId).length;
+    const unsure = draft.items.filter(isUnsure).length;
     return h('div.stack',
       h('div',
         h('h3.modal-title', `${KIND_LABEL[draft.kind] ?? 'Ảnh'}${draft.store ? ` · ${draft.store}` : ''}`),
         h('p.muted.small', [draft.date, total ? `Tổng ${formatVnd(total)}` : null, `${draft.items.length} món ăn được`].filter(Boolean).join(' · '))),
-      unsure > 0 && h('p.small.orange', `${unsure} dòng MealMate không chắc (tô vàng). Kiểm tra lại trước khi cất.`),
+      h('div.stack.tight',
+        h('div.segmented', { role: 'group', 'aria-label': 'Loại đồ quét' }, purchaseBtn, inventoryBtn),
+        modeHint),
+      unsure > 0 && h('p.small.orange', `${unsure} dòng chưa chắc (tô vàng ở trên). Chạm vào dòng để sửa nếu cần.`),
       draft.items.length === 0
         ? h('p.muted', 'Không thấy món ăn nào trong ảnh. Hãy chụp rõ hơn, đủ sáng và thẳng hóa đơn.')
-        : h('div.scan-list', rows.map((r) => h('div.scan-row', { class: !r.item.confident || !r.item.ingredientId ? 'unsure' : '' },
-          r.keep,
-          h('div.scan-main',
-            h('div.scan-name',
-              h('strong', r.item.name),
-              r.item.isNew && h('span.badge.teal', 'Mới'),
-              !r.item.ingredientId && h('span.badge.gray', 'Chưa nhận ra')),
-            h('div.muted.tiny', r.item.text, r.item.price ? ` · ${formatVnd(r.item.price)}` : ''),
-            h('div.scan-fields', r.amount, r.unit, h('label.scan-exp', h('span.muted.tiny', 'Hạn'), r.expires)))))),
+        : h('div.scan-list', rows.map((r) => r.rowEl)),
       draft.skipped.length > 0 && h('p.muted.small', `Đã bỏ qua: ${draft.skipped.map((s) => s.text).join(', ')}`),
       error,
       h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Hủy'), submit));
