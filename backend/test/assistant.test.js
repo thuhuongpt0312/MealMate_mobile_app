@@ -286,4 +286,70 @@ describe('trợ lý AI – gọi công cụ thay người dùng', () => {
       config.geminiApiKey = key;
     }
   });
+
+  it('ask_household: thẻ hỏi sức khỏe đúng loại và nút theo ngữ cảnh', async () => {
+    const { token } = await register();
+    const requests = scripted([
+      () => [fn('ask_household', { reason: 'Để mình chọn món hợp cả nhà', context: 'suggest' })],
+      (req) => {
+        assert.equal(lastResponses(req)[0].response.waitingForUserReply, true);
+        return [{ text: 'Bạn chọn giúp mình nhé.' }];
+      },
+      () => [fn('ask_household', { reason: 'Để lên thực đơn hợp cả nhà', context: 'plan' })],
+      () => [{ text: 'Bạn chọn giúp mình nhé.' }],
+    ]);
+    const first = (await call('POST', '/assistant/chat', { token, body: { message: 'bữa tối cho 6 người' } })).body;
+    assert.equal(first.cards.length, 1);
+    const card = first.cards[0];
+    assert.equal(card.type, 'ask_household');
+    assert.equal(card.context, 'suggest');
+    assert.equal(card.reason, 'Để mình chọn món hợp cả nhà');
+    assert.deepEqual(card.options.map((o) => o.code), ['GOUT', 'DIABETES', 'HYPERTENSION', 'LIVER', 'OBESITY', 'TODDLER', 'NONE']);
+    assert.deepEqual(card.buttons, [
+      { label: 'Chỉ lần này', reply: 'once' }, { label: 'Lưu luôn', reply: 'save', primary: true }, { label: 'Bỏ qua', reply: 'skip' },
+    ]);
+
+    const second = (await call('POST', '/assistant/chat', { token, body: { message: 'lên thực đơn tuần này', conversationId: first.conversationId } })).body;
+    const plan = second.cards[0];
+    assert.equal(plan.context, 'plan');
+    assert.deepEqual(plan.buttons.map((b) => b.reply), ['save', 'skip']);
+    assert.ok(functionDeclarations().some((d) => d.name === 'ask_household'));
+  });
+
+  it('tùy chọn có healthConfirmed: false lúc đầu, true khi lưu healthConditions', async () => {
+    const { token } = await register();
+    assert.equal((await call('GET', '/me/preferences', { token })).body.healthConfirmed, false);
+
+    // Lưu trường khác, hoặc tự gửi healthConfirmed, không làm cờ đổi
+    let res = await call('PUT', '/me/preferences', { token, body: { servings: 4, healthConfirmed: true } });
+    assert.equal(res.body.healthConfirmed, false);
+    assert.equal((await call('GET', '/me/preferences', { token })).body.healthConfirmed, false);
+
+    // Lưu healthConditions (kể cả rỗng = "không ai") → đã hỏi xong
+    res = await call('PUT', '/me/preferences', { token, body: { healthConditions: [] } });
+    assert.equal(res.body.healthConfirmed, true);
+    assert.equal((await call('GET', '/me/preferences', { token })).body.healthConfirmed, true);
+
+    // Lưu trường khác sau đó vẫn giữ cờ
+    await call('PUT', '/me/preferences', { token, body: { servings: 3 } });
+    assert.equal((await call('GET', '/me/preferences', { token })).body.healthConfirmed, true);
+  });
+
+  it('get_preferences qua trợ lý trả healthConfirmed; lời nhắc nêu giới hạn thật và việc hỏi thẻ', async () => {
+    const { token } = await register();
+    const requests = scripted([
+      () => [fn('get_preferences')],
+      (req) => {
+        assert.equal(lastResponses(req)[0].response.healthConfirmed, false);
+        return [{ text: 'ok' }];
+      },
+    ]);
+    await call('POST', '/assistant/chat', { token, body: { message: 'xem tùy chọn' } });
+    const system = JSON.stringify(requests[0].system);
+    const { maxServings } = store.getSettings();
+    assert.match(system, new RegExp(`từ 1 đến ${maxServings}`));
+    assert.match(system, /từ 1 đến 7 ngày/);
+    assert.match(system, /ask_household/);
+    assert.match(system, /Tham khảo – món này chưa có trong MealMate/);
+  });
 });

@@ -143,7 +143,50 @@ export function initAssistant({ refresh, navigate }) {
         card.dismissed && h('div.muted.small', 'Đã bỏ qua'),
         card.error && h('div.small', { style: { color: 'var(--red, #c0392b)' } }, card.error));
     }
+    if (card.type === 'ask_household') return renderHouseholdCard(card);
     return null;
+  }
+
+  /** Thẻ hỏi sức khỏe cả nhà: chip chọn nhiều + ô "Bệnh khác" + nút; bấm nút = gửi 1 tin nhắn có cấu trúc cho trợ lý. */
+  function renderHouseholdCard(card) {
+    card.selected ??= [];
+    const done = Boolean(card.answered);
+    const toggle = (code) => {
+      if (done || busy) return;
+      const on = card.selected.includes(code);
+      if (code === 'NONE') card.selected = on ? [] : ['NONE'];
+      else card.selected = on ? card.selected.filter((c) => c !== code) : [...card.selected.filter((c) => c !== 'NONE'), code];
+      saveState(state);
+      draw();
+    };
+    return h('div.assistant-card',
+      h('div.assistant-card-title', icon('sparkle', 16), 'Cả nhà mình có ai cần ăn kiêng không?'),
+      card.reason && h('div.muted.small', card.reason),
+      h('div.chips', card.options.map((o) => h('button.chip', {
+        type: 'button', class: card.selected.includes(o.code) ? 'selected' : '', disabled: done || busy, 'aria-pressed': String(card.selected.includes(o.code)),
+        onclick: () => toggle(o.code),
+      }, o.label))),
+      h('input.input.assistant-ask-other', {
+        type: 'text', maxlength: 80, placeholder: 'Bệnh khác… (tùy chọn)', 'aria-label': 'Bệnh khác', value: card.other ?? '', disabled: done || busy,
+        oninput: (e) => { card.other = e.target.value; },
+        onchange: () => saveState(state),
+      }),
+      h('div.assistant-card-buttons', card.buttons.map((b) => h('button.btn.sm', {
+        type: 'button',
+        class: card.answered === b.reply ? 'primary' : b.primary && !done ? 'primary' : 'outline',
+        disabled: done || busy,
+        onclick: () => answerHousehold(card, b),
+      }, card.answered === b.reply ? icon('check', 15) : null, b.label))));
+  }
+
+  function answerHousehold(card, button) {
+    if (busy || card.answered) return;
+    const labels = card.selected.map((code) => card.options.find((o) => o.code === code)?.label).filter(Boolean);
+    const other = (card.other ?? '').replace(/[\r\n[\]]+/g, ' ').trim().slice(0, 80);
+    const save = { once: 'chỉ lần này', save: 'lưu luôn', skip: 'bỏ qua' }[button.reply] ?? 'bỏ qua';
+    card.answered = button.reply;
+    saveState(state);
+    submit(`[Trả lời thẻ] Sức khỏe: ${labels.length ? labels.join(', ') : '(chưa chọn)'} · Khác: ${other || '(trống)'} · Lưu: ${save}`);
   }
 
   function openPath(path) {

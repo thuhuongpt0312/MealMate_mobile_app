@@ -567,3 +567,10 @@ ol.steps li::before { content: counter(step); flex-shrink: 0; width: 26px; heigh
 .sug-warnings li.warn { color: #8a4a0b; }
 .sug-warnings li.warn .icon { color: var(--orange); }
 .sug-warnings li.good { color: var(--green-dark); }
+
+/* ---------- Thẻ hỏi sức khỏe cả nhà của trợ lý ---------- */
+.assistant-card .chips { gap: 6px; }
+.assistant-card .chip { font-size: 13px; padding: 6px 12px; }
+.assistant-card .chip:disabled { opacity: .6; cursor: default; }
+.assistant-card .chip.selected:disabled { opacity: 1; }
+.assistant-ask-other { width: 100%; padding: 8px 10px; font-size: 14px; }

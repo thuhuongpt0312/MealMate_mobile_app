@@ -35,6 +35,12 @@ const planParam = str('Mã thực đơn; bỏ trống = thực đơn đang xem')
 const HEALTH_KEYS = Object.keys(HEALTH_CONDITIONS);
 const healthParam = arr(str('OBESITY = thừa cân/béo phì, GOUT = gout, LIVER = bệnh gan (viêm gan, gan nhiễm mỡ), TODDLER = trẻ dưới 3 tuổi, '
   + 'DIABETES = tiểu đường, HYPERTENSION = cao huyết áp', { enum: HEALTH_KEYS }), 'Tình trạng sức khỏe của người trong nhà (cả mâm ăn chung)');
+// Các lựa chọn trên thẻ hỏi sức khỏe cả nhà (ask_household); mã khớp HEALTH_CONDITIONS + NONE
+const HOUSEHOLD_OPTIONS = [
+  { code: 'GOUT', label: 'Gout' }, { code: 'DIABETES', label: 'Tiểu đường' }, { code: 'HYPERTENSION', label: 'Huyết áp' },
+  { code: 'LIVER', label: 'Bệnh gan' }, { code: 'OBESITY', label: 'Thừa cân' }, { code: 'TODDLER', label: 'Bé dưới 3 tuổi' },
+  { code: 'NONE', label: 'Không ai' },
+];
 // Công cụ được phép gắn vào nút bấm (offer_choices): chỉ các thao tác của người dùng, không gắn công cụ tạo nút
 const BUTTON_TOOLS = new Set(['update_preferences', 'create_meal_plan', 'add_meal_to_plan', 'swap_meal', 'set_meal_cooked',
   'set_shopping_items_bought', 'add_shopping_item', 'remove_shopping_item', 'rebuild_shopping_list', 'add_pantry_items',
@@ -110,7 +116,8 @@ export const TOOLS = [
   // ===== Tùy chọn & hồ sơ =====
   {
     name: 'get_preferences',
-    description: 'Xem tùy chọn: số người, mục tiêu, ngân sách tuần, khẩu vị, món cần tránh, bữa nấu ở nhà, thời gian nấu tối đa, đã có gia vị cơ bản chưa.',
+    description: 'Xem tùy chọn: số người, mục tiêu, ngân sách tuần, khẩu vị, món cần tránh, bữa nấu ở nhà, thời gian nấu tối đa, đã có gia vị cơ bản chưa, '
+      + 'tình trạng sức khỏe (healthConditions) và healthConfirmed (false = người dùng chưa từng khai sức khỏe).',
     label: () => 'Xem tùy chọn',
     run: (args, ctx) => ctx.api('GET', '/me/preferences'),
   },
@@ -298,6 +305,32 @@ export const TOOLS = [
         })),
         advice: s.advice.map((a) => `${a.label}: ${a.advice}`),
       };
+    },
+  },
+  {
+    name: 'ask_household',
+    description: 'Hiện MỘT thẻ hỏi gộp về sức khỏe người trong nhà (chip chọn nhiều + ô "Bệnh khác" + nút) thay vì hỏi bằng chữ. '
+      + 'Gọi TRƯỚC suggest_meal/create_meal_plan khi chưa biết sức khỏe cả nhà; chỉ 1 lần mỗi yêu cầu. Gọi xong chỉ viết 1 câu ngắn rồi dừng, '
+      + 'chờ người dùng bấm: câu trả lời sẽ đến như tin nhắn bắt đầu bằng "[Trả lời thẻ]".',
+    parameters: obj({
+      reason: str('1 câu ngắn vì sao hỏi, ví dụ "Để mình chọn món hợp cả nhà"'),
+      context: str('suggest = đang gợi ý 1 bữa (có nút "Chỉ lần này"); plan = đang lên thực đơn (chỉ lưu luôn hoặc bỏ qua)', { enum: ['suggest', 'plan'] }),
+    }, ['reason', 'context']),
+    label: () => 'Hỏi thông tin cả nhà',
+    run: (args, ctx) => {
+      const context = args.context === 'plan' ? 'plan' : 'suggest';
+      ctx.cards.push({
+        type: 'ask_household',
+        reason: typeof args.reason === 'string' ? args.reason.slice(0, 200) : '',
+        context,
+        options: HOUSEHOLD_OPTIONS.map((o) => ({ ...o })),
+        buttons: [
+          ...(context === 'suggest' ? [{ label: 'Chỉ lần này', reply: 'once' }] : []),
+          { label: 'Lưu luôn', reply: 'save', primary: true },
+          { label: 'Bỏ qua', reply: 'skip' },
+        ],
+      });
+      return { shownToUserAsCard: true, waitingForUserReply: true };
     },
   },
   {

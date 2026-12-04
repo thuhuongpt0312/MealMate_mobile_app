@@ -39,8 +39,11 @@ router.get('/notifications', (req, res) => {
 });
 
 // --- Tùy chọn cá nhân ---
+/** healthConfirmed: người dùng đã từng khai tình trạng sức khỏe chưa (do server đặt, không nhận từ client). */
+const withHealthFlag = (prefs) => ({ ...prefs, healthConfirmed: prefs.healthConfirmed === true });
+
 router.get('/preferences', (req, res) => {
-  res.json(store.getPreferences(req.user.id));
+  res.json(withHealthFlag(store.getPreferences(req.user.id)));
 });
 
 router.put('/preferences', (req, res) => {
@@ -67,10 +70,10 @@ router.put('/preferences', (req, res) => {
     ...(mealSlots !== undefined && { mealSlots: [...new Set(mealSlots)] }),
     ...(maxMinutes !== undefined && { maxMinutes }),
     ...(hasBasicSeasonings !== undefined && { hasBasicSeasonings: requireBoolean(hasBasicSeasonings, 'hasBasicSeasonings') }),
-    ...(healthConditions !== undefined && { healthConditions: [...new Set(healthConditions)] }),
+    ...(healthConditions !== undefined && { healthConditions: [...new Set(healthConditions)], healthConfirmed: true }),
   };
   store.setPreferences(req.user.id, next);
-  res.json(next);
+  res.json(withHealthFlag(next));
 });
 
 function requireHealthConditions(value) {
