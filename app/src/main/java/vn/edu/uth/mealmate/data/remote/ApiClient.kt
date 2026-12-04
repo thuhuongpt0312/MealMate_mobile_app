@@ -1,5 +1,6 @@
 package vn.edu.uth.mealmate.data.remote
 
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import okhttp3.logging.HttpLoggingInterceptor
@@ -19,6 +20,10 @@ object ApiClient {
     val BASE_URL: String = BuildConfig.API_BASE_URL
 
     private val client = OkHttpClient.Builder()
+        // Trợ lý Gemini và quét hóa đơn có thể mất 20–60 giây
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             val token = SessionManager.token.value
             val request = chain.request().newBuilder().apply {
@@ -44,10 +49,12 @@ object ApiClient {
         }
         .build()
 
-    val api: MealMateApi = Retrofit.Builder()
+    /** Dùng chung cho các interface API khác: ApiClient.retrofit.create(XxxApi::class.java). */
+    val retrofit: Retrofit = Retrofit.Builder()
         .baseUrl(BASE_URL)
         .client(client)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
-        .create(MealMateApi::class.java)
+
+    val api: MealMateApi = retrofit.create(MealMateApi::class.java)
 }
