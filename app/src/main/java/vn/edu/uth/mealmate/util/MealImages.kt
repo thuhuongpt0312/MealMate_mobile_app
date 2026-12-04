@@ -11,6 +11,9 @@ import vn.edu.uth.mealmate.R
  * tools/import-meal-photos.mjs) hoặc hình minh họa emoji theo loại món – không bao giờ mượn ảnh của món khác.
  */
 object MealImages {
+    /** Công tắc hiện ảnh món (như SHOW_MEAL_PHOTOS ở web). Tắt: mọi món dùng hình minh họa emoji; không xóa file ảnh. */
+    const val SHOW_MEAL_PHOTOS = false
+
     // Ảnh trang trí cho các màn (onboarding, đăng ký, trang chủ, lịch sử)
     @DrawableRes val MamCom: Int = R.drawable.img_s01_mamcom              // thực tế: phở bò
     @DrawableRes val ComGaGung: Int = R.drawable.img_s04_comgagung        // thực tế: bún bò trộn
@@ -33,7 +36,7 @@ object MealImages {
     /** Ảnh chụp phù hợp cho món (ảnh AI ưu tiên), hoặc null nếu chỉ nên hiện hình minh họa. */
     @DrawableRes
     fun photoFor(mealId: String?): Int? {
-        if (mealId == null) return null
+        if (!SHOW_MEAL_PHOTOS || mealId == null) return null
         return MealPhotos.byId[mealId] ?: matchedPhotos[mealId]
     }
 

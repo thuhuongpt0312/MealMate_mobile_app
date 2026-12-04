@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import vn.edu.uth.mealmate.ui.screens.setup.SetupUiState
 import vn.edu.uth.mealmate.ui.theme.AppColors
 import vn.edu.uth.mealmate.util.formatVnd
 
@@ -290,6 +292,12 @@ fun ProfileScreen(
                 onClick = onEditPreferences,
             )
             ProfileMenuItem(
+                icon = Icons.Outlined.HealthAndSafety,
+                title = "Sức khỏe người trong nhà",
+                sub = prefs?.let { healthSummary(it.healthConditions) } ?: placeholder,
+                onClick = onEditPreferences,
+            )
+            ProfileMenuItem(
                 icon = Icons.Outlined.ShoppingBag,
                 title = "Mức chi tiêu",
                 sub = prefs?.let { "${formatVnd(it.weeklyBudget)}/tuần" } ?: placeholder,
@@ -414,4 +422,11 @@ private fun ProfileMenuItem(
             modifier = Modifier.size(18.dp),
         )
     }
+}
+
+/** "Gout, Tiểu đường" hoặc "Không có" khi chưa chọn tình trạng nào. */
+private fun healthSummary(keys: List<String>?): String {
+    if (keys.isNullOrEmpty()) return "Không có"
+    val labels = SetupUiState.DEFAULT_HEALTH_OPTIONS.associate { it.key to it.label }
+    return keys.joinToString(", ") { labels[it] ?: it }
 }

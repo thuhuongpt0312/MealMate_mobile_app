@@ -21,7 +21,10 @@ import vn.edu.uth.mealmate.data.remote.MealMateApi
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
 import vn.edu.uth.mealmate.data.remote.NewPantryItem
 import vn.edu.uth.mealmate.data.remote.PantryItemDto
+import vn.edu.uth.mealmate.data.remote.HealthConditionsResponse
 import vn.edu.uth.mealmate.data.remote.PreferencesDto
+import vn.edu.uth.mealmate.data.remote.QuickPantryRequest
+import vn.edu.uth.mealmate.data.remote.QuickPantryResponse
 import vn.edu.uth.mealmate.data.remote.RegisterRequest
 import vn.edu.uth.mealmate.data.remote.ShoppingItemDto
 import vn.edu.uth.mealmate.data.remote.ShoppingListDto
@@ -120,12 +123,18 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
 
     suspend fun updatePreferences(prefs: PreferencesDto): Result<PreferencesDto> = call { updatePreferences(prefs) }
 
+    /** Danh sách tình trạng sức khỏe hỗ trợ + câu lưu ý (GET me/health-conditions). */
+    suspend fun getHealthConditions(): Result<HealthConditionsResponse> = call { healthConditions() }
+
     // --- Tủ bếp ---
 
     suspend fun getPantry(): Result<List<PantryItemDto>> = call { pantry().items }
 
     suspend fun addPantryItem(name: String, amount: Double, unit: String): Result<PantryItemDto> =
         call { addPantry(NewPantryItem(name = name, amount = amount, unit = unit)) }
+
+    /** Nhập nhanh bằng một dòng chữ; server tự nhận ra nguyên liệu, số lượng và hạn dùng. */
+    suspend fun quickAddPantry(text: String): Result<QuickPantryResponse> = call { quickPantry(QuickPantryRequest(text = text)) }
 
     suspend fun deletePantryItem(id: String): Result<Unit> = call { deletePantry(id).requireSuccess() }
 
@@ -156,18 +165,41 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
 
     suspend fun getPlans(): Result<List<MealPlanDto>> = call { plans().items }
 
-    suspend fun getPlan(id: String): Result<MealPlanDto> = call { plan(id) }
+    suspend fun getPlan(id: String): Result<MealPlanDto> = call { plan(id).withPlanSlots() }
 
     /** Thực đơn đang chọn, không có thì lấy thực đơn mới nhất. null nếu người dùng chưa tạo thực đơn nào. */
     suspend fun getActivePlan(): Result<MealPlanDto?> = call {
         val id = _activePlanId.value ?: plans().items.firstOrNull()?.id
-        id?.let { plan(it) }
+        id?.let { plan(it).withPlanSlots() }
     }
 
     suspend fun getShoppingList(planId: String): Result<ShoppingListDto> = call { shoppingList(planId) }
 
     suspend fun setBought(planId: String, itemId: String, bought: Boolean): Result<ShoppingItemDto> =
         call { setBought(planId, itemId, BoughtRequest(bought)) }
+
+    /**
+     * Backend mới chỉ gắn mỗi món một bữa chính (món bữa tối thường ghi là LUNCH), còn bữa thật nằm ở
+     * `days[].slots`. Màn Thực đơn, Trang chủ, Dinh dưỡng đang nhóm theo `recipe.slot`, nên ở đây đặt lại `slot`
+     * của từng món trong thực đơn thành bữa nó xuất hiện nhiều nhất (hòa thì bữa gặp trước).
+     */
+    private fun MealPlanDto.withPlanSlots(): MealPlanDto {
+        val recipes = recipes ?: return this
+        val counts = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+        days.forEach { day ->
+            day.slots.orEmpty().forEach { s ->
+                val slot = s.slot ?: return@forEach
+                s.dishes.orEmpty().forEach { id -> counts.getOrPut(id) { LinkedHashMap() }.merge(slot, 1, Int::plus) }
+            }
+        }
+        if (counts.isEmpty()) return this
+        return copy(
+            recipes = recipes.mapValues { (id, r) ->
+                val best = counts[id]?.maxByOrNull { it.value }?.key
+                if (best != null) r.copy(slot = best) else r
+            },
+        )
+    }
 
     private fun onSignedIn(token: String, user: UserDto): UserDto {
         SessionManager.save(token, user.role, user.id)

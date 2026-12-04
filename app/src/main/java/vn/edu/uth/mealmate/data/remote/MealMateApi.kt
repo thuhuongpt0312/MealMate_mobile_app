@@ -14,6 +14,23 @@ data class PreferencesDto(
     val weeklyBudget: Long,
     val tastes: List<String>,
     val avoid: List<String>,
+    /**
+     * Tình trạng sức khỏe trong nhà (mã như GET me/health-conditions). Khi lưu luôn gửi trường này;
+     * backend cũ không có thì đọc về null. Các trường mealSlots, maxMinutes, hasBasicSeasonings của server
+     * không đụng tới: PUT chỉ ghi đè trường được gửi.
+     */
+    val healthConditions: List<String>? = null,
+)
+
+data class HealthConditionDto(
+    val key: String? = null,
+    val label: String? = null,
+    val advice: String? = null,
+)
+
+data class HealthConditionsResponse(
+    val items: List<HealthConditionDto>? = null,
+    val disclaimer: String? = null,
 )
 
 data class IngredientDto(
@@ -34,6 +51,9 @@ data class RecipeDto(
     val ingredients: List<IngredientDto>,
     val imageUrl: String? = null,
     val available: Boolean? = null,
+    /** Các bữa món này hợp (backend mới); `slot` chỉ là bữa chính. */
+    val slots: List<String>? = null,
+    val role: String? = null,
 )
 
 data class PantryItemDto(
@@ -42,6 +62,11 @@ data class PantryItemDto(
     val amount: Double,
     val unit: String,
     val merged: Boolean? = null,
+    val expiresOn: String? = null,
+    /** Số ngày còn lại tới hạn dùng; âm = đã quá hạn; null = không có hạn. */
+    val daysLeft: Int? = null,
+    /** "ok", "soon" (sắp hết hạn) hoặc "expired". */
+    val status: String? = null,
 )
 
 data class MetaDto(
@@ -59,15 +84,38 @@ data class UserNotificationDto(
     val sentAt: String? = null,
 )
 
+data class QuickPantryRequest(val text: String, val dryRun: Boolean? = null)
+
+data class QuickPantryAddedDto(
+    val name: String? = null,
+    val amount: Double? = null,
+    val unit: String? = null,
+    /** Server phải ước lượng số lượng (người dùng không nói rõ). */
+    val guessed: Boolean? = null,
+)
+
+data class QuickPantryResponse(
+    val added: List<QuickPantryAddedDto>? = null,
+    /** Các cụm chưa nhận ra. */
+    val unknown: List<String>? = null,
+)
+
 data class NewPantryItem(
     val name: String,
     val amount: Double,
     val unit: String,
 )
 
+/** Món của một bữa trong ngày (backend mới); cùng một món có thể ở bữa trưa hôm nay, bữa tối ngày mai. */
+data class PlanDaySlotDto(
+    val slot: String? = null,
+    val dishes: List<String>? = null,
+)
+
 data class PlanDayDto(
     val date: String,
     val meals: List<String>,
+    val slots: List<PlanDaySlotDto>? = null,
 )
 
 data class MealPlanDto(
@@ -143,11 +191,18 @@ interface MealMateApi {
     @PUT("me/preferences")
     suspend fun updatePreferences(@Body body: PreferencesDto): PreferencesDto
 
+    @GET("me/health-conditions")
+    suspend fun healthConditions(): HealthConditionsResponse
+
     @GET("me/pantry")
     suspend fun pantry(): ListResponse<PantryItemDto>
 
     @POST("me/pantry")
     suspend fun addPantry(@Body body: NewPantryItem): PantryItemDto
+
+    /** Nhập nhanh bằng một dòng chữ ("trứng 10, 4 quả cà chua"), server tự nhận ra nguyên liệu. */
+    @POST("me/pantry/quick")
+    suspend fun quickPantry(@Body body: QuickPantryRequest): QuickPantryResponse
 
     @DELETE("me/pantry/{id}")
     suspend fun deletePantry(@Path("id") id: String): retrofit2.Response<Unit>
