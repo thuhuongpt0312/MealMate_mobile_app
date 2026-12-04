@@ -222,7 +222,8 @@ private const val JPEG_QUALITY = 85
  */
 private fun prepareImage(resolver: ContentResolver, uri: Uri): String? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+    // Với inJustDecodeBounds, decodeStream luôn trả null – chỉ đọc kích thước vào bounds
+    (resolver.openInputStream(uri) ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
     val longest = maxOf(bounds.outWidth, bounds.outHeight)
     if (longest <= 0) return null
 
