@@ -72,11 +72,23 @@ const RULES = {
 /** Chuẩn hóa danh sách tình trạng: chỉ giữ mã hợp lệ, bỏ trùng. */
 export const normalizeConditions = (list) => [...new Set((Array.isArray(list) ? list : []).filter((k) => Object.hasOwn(HEALTH_CONDITIONS, k)))];
 
+/** Nguyên liệu "chưa kiểm chứng": do AI tạo hoặc không có dữ liệu dinh dưỡng (purin: null trong danh mục chuẩn vẫn là "không cao"). */
+export const isUnverifiedIngredient = (ing) => ing?.source === 'ai' || !ing?.nutrition;
+
+/** Tên các nguyên liệu chưa kiểm chứng của 1 món đã biên dịch. */
+export const unverifiedNames = (compiled) => [...new Set((compiled?.lines ?? []).filter((l) => isUnverifiedIngredient(l.ing)).map((l) => l.ing.name))];
+
+/** Món (hoặc mâm: mảng món) có nguyên liệu chưa kiểm chứng không. */
+export const hasUnverified = (compiled) => (Array.isArray(compiled) ? compiled : [compiled]).some((c) => unverifiedNames(c).length > 0);
+
 /** Kiểm tra 1 món (đã biên dịch) với các tình trạng: { ok, issues: [{ condition, label, reason }] }. */
 export function healthCheck(compiled, conditions) {
   const issues = [];
+  const unverified = unverifiedNames(compiled);
   for (const key of normalizeConditions(conditions)) {
-    const reason = RULES[key](compiled);
+    const reason = unverified.length
+      ? `có nguyên liệu chưa đủ dữ liệu dinh dưỡng (${unverified.join(', ')}) – chưa chắc an toàn`
+      : RULES[key](compiled);
     if (reason) issues.push({ condition: key, label: HEALTH_CONDITIONS[key].label, reason });
   }
   return { ok: issues.length === 0, issues };
