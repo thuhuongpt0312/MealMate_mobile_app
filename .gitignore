@@ -16,3 +16,4 @@ app/build/
 
 # Khóa API cá nhân – không bao giờ commit
 /gg ai studio api key.txt
+.kotlin/

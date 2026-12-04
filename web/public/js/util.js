@@ -293,9 +293,12 @@ const hasPhrase = (id, phrase) => (phrase.startsWith('^')
 
 const SLOT_TINTS = { BREAKFAST: '#fff3d6', LUNCH: '#e3f1e8', DINNER: '#fde6d4', SNACK: '#fbe3ec' };
 
+/** Công tắc hiện ảnh món. Tắt: mọi món dùng hình minh họa emoji (không xóa file ảnh). */
+export const SHOW_MEAL_PHOTOS = false;
+
 /** URL ảnh chụp phù hợp cho món, hoặc null nếu chỉ nên hiện hình minh họa. */
 export function photoForMeal(mealId) {
-  if (!mealId) return null;
+  if (!SHOW_MEAL_PHOTOS || !mealId) return null;
   return MEAL_PHOTOS[mealId] ?? MATCHED_PHOTOS[mealId] ?? null;
 }
 
@@ -316,6 +319,7 @@ function placeholder(meal, cls) {
  * Không bao giờ dùng ảnh của món khác.
  */
 export function mealImage(meal, cls = 'thumb') {
+  if (!SHOW_MEAL_PHOTOS) return placeholder(meal, cls);
   const src = meal?.imageUrl || photoForMeal(meal?.id);
   if (!src) return placeholder(meal, cls);
   const img = h('img', { class: cls, src, alt: meal?.name ?? '', loading: 'lazy' });

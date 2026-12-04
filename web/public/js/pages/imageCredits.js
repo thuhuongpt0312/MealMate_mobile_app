@@ -1,7 +1,7 @@
 // Nguồn hình ảnh
 import { headerBar } from '../ui.js';
 import { MEAL_PHOTOS } from '../mealPhotos.js';
-import { h, icon, IMAGES, mount } from '../util.js';
+import { h, icon, IMAGES, mount, SHOW_MEAL_PHOTOS } from '../util.js';
 
 const ROWS = [
   ['img_s01_mamcom', 'S01', 'Miễn phí', IMAGES.mamCom],
@@ -14,7 +14,7 @@ const ROWS = [
   ['Hình minh họa emoji', 'S04–S12', 'Emoji hệ thống', null],
 ];
 const aiCount = Object.keys(MEAL_PHOTOS).length;
-if (aiCount) ROWS.push([`meals/*.jpg (${aiCount} ảnh món)`, 'S04–S12', 'Tạo bằng AI (Google Flow)', Object.values(MEAL_PHOTOS)[0]]);
+if (SHOW_MEAL_PHOTOS && aiCount) ROWS.push([`meals/*.jpg (${aiCount} ảnh món)`, 'S04–S12', 'Tạo bằng AI (Google Flow)', Object.values(MEAL_PHOTOS)[0]]);
 
 export default function render(container) {
   const th = (t) => h('th', { style: { textAlign: 'left', padding: '10px 8px', color: 'var(--muted)', fontSize: '13px' } }, t);
