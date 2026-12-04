@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.theme.AppColors
+import vn.edu.uth.mealmate.util.MealImages
 import vn.edu.uth.mealmate.util.MealPhotos
 
 private data class ImageCreditRow(val layer: String, val screen: String, val license: String)
@@ -45,10 +46,10 @@ private val baseCredits = listOf(
     ImageCreditRow("Hình minh họa emoji", "S04–S12", "Emoji hệ thống"),
 )
 
-/** Ảnh món tạo bằng AI (nhập bằng tools/import-meal-photos.mjs) được kê thêm khi có. */
+/** Ảnh món tạo bằng AI (nhập bằng tools/import-meal-photos.mjs) chỉ kê khi đang hiện ảnh món ([MealImages.SHOW_MEAL_PHOTOS]). */
 private val credits: List<ImageCreditRow>
     get() = baseCredits + listOfNotNull(
-        MealPhotos.byId.size.takeIf { it > 0 }?.let { ImageCreditRow("meal_* ($it ảnh món)", "S04–S12", "Tạo bằng AI (Google Flow)") },
+        MealPhotos.byId.size.takeIf { MealImages.SHOW_MEAL_PHOTOS && it > 0 }?.let { ImageCreditRow("meal_* ($it ảnh món)", "S04–S12", "Tạo bằng AI (Google Flow)") },
     )
 
 @Composable

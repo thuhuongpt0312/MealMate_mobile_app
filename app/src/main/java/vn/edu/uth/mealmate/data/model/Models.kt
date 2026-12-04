@@ -3,8 +3,10 @@ package vn.edu.uth.mealmate.data.model
 enum class FoodGroup(val label: String) {
     VEGETABLES("Rau củ"),
     PROTEIN("Thịt & đạm"),
+    FRUIT("Trái cây"),
     PANTRY("Đồ khô"),
     DAIRY("Sữa & trứng"),
+    SEASONING("Gia vị"),
     OTHER("Khác"),
 }
 

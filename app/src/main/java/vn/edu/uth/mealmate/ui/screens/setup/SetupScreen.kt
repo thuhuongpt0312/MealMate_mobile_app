@@ -102,6 +102,10 @@ fun SetupScreen(
                     onChange = vm::changeBudget,
                     avoid = state.avoid,
                     onToggleAvoid = vm::toggleAvoid,
+                    healthOptions = state.healthOptions,
+                    health = state.healthConditions,
+                    onToggleHealth = vm::toggleHealth,
+                    healthDisclaimer = state.healthDisclaimer,
                 )
             }
         }
@@ -284,7 +288,16 @@ private fun GoalStep(selected: String, onSelect: (String) -> Unit) {
 /** Bước 3 · Ngân sách mỗi tuần và món cần tránh. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BudgetStep(budget: Long, onChange: (Long) -> Unit, avoid: Set<String>, onToggleAvoid: (String) -> Unit) {
+private fun BudgetStep(
+    budget: Long,
+    onChange: (Long) -> Unit,
+    avoid: Set<String>,
+    onToggleAvoid: (String) -> Unit,
+    healthOptions: List<HealthOption>,
+    health: Set<String>,
+    onToggleHealth: (String) -> Unit,
+    healthDisclaimer: String,
+) {
     StepTitle("Ngân sách mỗi tuần", "Dùng để cảnh báo khi thực đơn vượt mức chi tiêu.")
 
     Counter(
@@ -318,6 +331,35 @@ private fun BudgetStep(budget: Long, onChange: (Long) -> Unit, avoid: Set<String
             )
         }
     }
+
+    Spacer(Modifier.height(28.dp))
+    Text("Sức khỏe người trong nhà", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Cả nhà ăn chung mâm nên thực đơn chỉ chọn món hợp với mọi người (ví dụ có người gout thì bỏ tôm, mực, thịt bò).",
+        fontSize = 13.sp,
+        color = AppColors.Muted,
+    )
+    Spacer(Modifier.height(12.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        healthOptions.forEach { option ->
+            FilterChip(
+                selected = option.key in health,
+                onClick = { onToggleHealth(option.key) },
+                label = { Text(option.label) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = AppColors.GreenSoft,
+                    selectedLabelColor = AppColors.GreenDark,
+                ),
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(healthDisclaimer, fontSize = 12.sp, color = AppColors.Muted)
+    Spacer(Modifier.height(8.dp))
 }
 
 /** Ô tăng/giảm dùng cho số người và ngân sách. */

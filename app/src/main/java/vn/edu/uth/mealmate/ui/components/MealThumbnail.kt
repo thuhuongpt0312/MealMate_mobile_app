@@ -24,6 +24,7 @@ import vn.edu.uth.mealmate.util.MealImages
 /**
  * Ảnh món ăn: link ảnh Admin nhập → ảnh AI / ảnh chụp đúng món → hình minh họa emoji theo loại món.
  * Không bao giờ hiện ảnh của một món khác.
+ * Khi [MealImages.SHOW_MEAL_PHOTOS] = false (mặc định hiện nay) luôn dùng hình minh họa, kể cả khi món có link ảnh.
  */
 @Composable
 fun MealThumbnail(
@@ -37,6 +38,7 @@ fun MealThumbnail(
     var urlFailed by remember(imageUrl) { mutableStateOf(false) }
 
     when {
+        !MealImages.SHOW_MEAL_PHOTOS -> MealIllustration(mealId, contentDescription, modifier)
         !imageUrl.isNullOrBlank() && !urlFailed -> {
             val fallback = photo?.let { painterResource(it) }
             AsyncImage(

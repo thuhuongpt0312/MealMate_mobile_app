@@ -23,6 +23,11 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +69,9 @@ fun PantryScreen(
     vm: PantryViewModel = viewModel(),
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val quick by vm.quick.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var quickText by rememberSaveable { mutableStateOf("") }
 
     val loaded = uiState as? PantryUiState.Success
     if (showAddDialog && loaded != null) {
@@ -120,6 +127,10 @@ fun PantryScreen(
                 state = if (showAddDialog) state.copy(message = null) else state,
                 onDelete = vm::deletePantryItem,
                 onDismissMessage = vm::clearMessage,
+                quick = quick,
+                quickText = quickText,
+                onQuickTextChange = { quickText = it },
+                onQuickSubmit = { vm.quickAdd(quickText) { leftover -> quickText = leftover } },
             )
         }
 
@@ -132,7 +143,14 @@ private fun PantryContent(
     state: PantryUiState.Success,
     onDelete: (String) -> Unit,
     onDismissMessage: () -> Unit,
+    quick: QuickAddState,
+    quickText: String,
+    onQuickTextChange: (String) -> Unit,
+    onQuickSubmit: () -> Unit,
 ) {
+    QuickAddCard(quick, quickText, onQuickTextChange, onQuickSubmit)
+    Spacer(Modifier.height(14.dp))
+
     // Banner Tiết kiệm hơn với tủ bếp
     Box(
         modifier = Modifier
@@ -189,6 +207,81 @@ private fun PantryContent(
     }
 }
 
+/** Ô nhập nhanh: một dòng chữ, server tự nhận ra nguyên liệu, số lượng và hạn dùng. */
+@Composable
+private fun QuickAddCard(
+    quick: QuickAddState,
+    text: String,
+    onTextChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(AppColors.Surface)
+            .border(1.dp, AppColors.Line, RoundedCornerShape(18.dp))
+            .padding(14.dp),
+    ) {
+        Text(
+            text = "Nhập nhanh đồ đang có",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = AppColors.Ink,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = onTextChange,
+                placeholder = { Text("trứng 10, 4 quả cà chua, 3 lạng thịt…", fontSize = 13.sp) },
+                singleLine = true,
+                enabled = !quick.busy,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = onSubmit, enabled = !quick.busy) {
+                Text(
+                    text = if (quick.busy) "Đang thêm…" else "Thêm",
+                    color = AppColors.GreenDark,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        if (quick.addedText != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Đã thêm: ${quick.addedText}",
+                fontSize = 13.sp,
+                color = AppColors.GreenDark,
+            )
+        }
+        if (quick.unknown.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Chưa nhận ra: ${quick.unknown.joinToString(", ") { "“$it”" }}. Sửa lại tên hoặc thêm tay bằng nút +.",
+                fontSize = 13.sp,
+                color = AppColors.Orange,
+            )
+        }
+        if (quick.error != null) {
+            Spacer(Modifier.height(6.dp))
+            Text(text = quick.error, fontSize = 13.sp, color = AppColors.Orange)
+        }
+    }
+}
+
+/** "hết hạn hôm nay" / "hết hạn mai" / "còn 3 ngày" / "đã quá hạn"; null nếu không có hạn. */
+private fun expiryText(daysLeft: Int?): String? = when {
+    daysLeft == null -> null
+    daysLeft < 0 -> "đã quá hạn"
+    daysLeft == 0 -> "hết hạn hôm nay"
+    daysLeft == 1 -> "hết hạn mai"
+    else -> "còn $daysLeft ngày"
+}
+
 @Composable
 private fun PantryRow(item: PantryItemDto, onDelete: () -> Unit) {
     Box(
@@ -209,13 +302,21 @@ private fun PantryRow(item: PantryItemDto, onDelete: () -> Unit) {
 
             Spacer(Modifier.width(14.dp))
 
-            Text(
-                text = "${item.name} · ${formatQuantity(item.amount, item.unit)}",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = AppColors.Ink,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${item.name} · ${formatQuantity(item.amount, item.unit)}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.Ink,
+                )
+                expiryText(item.daysLeft)?.let { expiry ->
+                    Text(
+                        text = expiry,
+                        fontSize = 12.sp,
+                        color = if (item.status == "soon" || item.status == "expired") AppColors.Orange else AppColors.Muted,
+                    )
+                }
+            }
 
             IconButton(onClick = onDelete) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "Xóa ${item.name}", tint = AppColors.Muted)

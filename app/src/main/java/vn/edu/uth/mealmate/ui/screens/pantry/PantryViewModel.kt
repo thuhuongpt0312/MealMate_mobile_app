@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import vn.edu.uth.mealmate.data.remote.PantryItemDto
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
+import vn.edu.uth.mealmate.util.formatQuantity
 
 sealed interface PantryUiState {
     data object Loading : PantryUiState
@@ -21,6 +22,16 @@ sealed interface PantryUiState {
     data class Error(val message: String) : PantryUiState
 }
 
+/** Trạng thái ô nhập nhanh bằng chữ ("trứng 10, 4 quả cà chua"). */
+data class QuickAddState(
+    val busy: Boolean = false,
+    /** "Trứng gà 10 quả, Cà chua 4 quả" – những món vừa cất vào tủ. */
+    val addedText: String? = null,
+    /** Các cụm server chưa nhận ra. */
+    val unknown: List<String> = emptyList(),
+    val error: String? = null,
+)
+
 /** S10 · Tủ bếp. Nguyên liệu trong tủ được trừ ra khi tạo thực đơn mới. */
 class PantryViewModel(
     private val repository: MealMateRepository = MealMateRepository.instance,
@@ -29,8 +40,47 @@ class PantryViewModel(
     private val _uiState = MutableStateFlow<PantryUiState>(PantryUiState.Loading)
     val uiState: StateFlow<PantryUiState> = _uiState.asStateFlow()
 
+    private val _quick = MutableStateFlow(QuickAddState())
+    val quick: StateFlow<QuickAddState> = _quick.asStateFlow()
+
     init {
         loadPantry()
+    }
+
+    /**
+     * Nhập nhanh một dòng chữ. [onDone] nhận phần chưa hiểu (nối bằng dấu phẩy, rỗng nếu hiểu hết)
+     * để màn hình giữ lại trong ô cho người dùng sửa.
+     */
+    fun quickAdd(text: String, onDone: (leftover: String) -> Unit) {
+        val clean = text.trim()
+        if (_quick.value.busy) return
+        if (clean.isEmpty()) {
+            _quick.value = QuickAddState(error = "Nhập đồ bạn đang có, ví dụ: trứng 10, 4 quả cà chua")
+            return
+        }
+        _quick.value = QuickAddState(busy = true)
+        viewModelScope.launch {
+            repository.quickAddPantry(clean)
+                .onSuccess { res ->
+                    val added = res.added.orEmpty().filter { !it.name.isNullOrBlank() }
+                    val unknown = res.unknown.orEmpty().filter { it.isNotBlank() }
+                    _quick.value = QuickAddState(
+                        addedText = added.takeIf { it.isNotEmpty() }?.joinToString(", ") { a ->
+                            val qty = a.amount?.let { formatQuantity(it, a.unit.orEmpty()) }.orEmpty()
+                            listOf(a.name, qty).filter { !it.isNullOrBlank() }.joinToString(" ") +
+                                if (a.guessed == true) " (ước lượng)" else ""
+                        },
+                        unknown = unknown,
+                    )
+                    if (added.isNotEmpty()) {
+                        repository.getPantry().onSuccess { items ->
+                            _uiState.update { st -> if (st is PantryUiState.Success) st.copy(items = items) else st }
+                        }
+                    }
+                    onDone(unknown.joinToString(", "))
+                }
+                .onFailure { e -> _quick.value = QuickAddState(error = e.message) }
+        }
     }
 
     fun loadPantry() {

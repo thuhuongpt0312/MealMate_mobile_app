@@ -26,16 +26,33 @@ data class SetupUiState(
     /** Tải tùy chọn thất bại: không cho lưu để khỏi ghi đè bằng giá trị mặc định. */
     val loadError: String? = null,
     val maxServings: Int = MealMateRepository.DEFAULT_MAX_SERVINGS,
+    /** Tình trạng sức khỏe đang chọn (mã như server: GOUT, LIVER...). */
+    val healthConditions: Set<String> = emptySet(),
+    /** Danh sách tình trạng để chọn: lấy từ server, lỗi thì dùng [DEFAULT_HEALTH_OPTIONS]. */
+    val healthOptions: List<HealthOption> = DEFAULT_HEALTH_OPTIONS,
+    val healthDisclaimer: String = DEFAULT_HEALTH_DISCLAIMER,
 ) {
     companion object {
         const val STEPS = 3
         val GOALS = listOf("Ăn uống cân bằng", "Giảm cân lành mạnh", "Tăng cơ", "Tiết kiệm chi phí")
-        val AVOID_OPTIONS = listOf("Hải sản", "Thịt bò", "Thịt heo", "Đậu phộng", "Sữa", "Đồ cay")
+        val AVOID_OPTIONS = listOf("Hải sản", "Thịt bò", "Thịt heo", "Thịt gà", "Trứng", "Sữa", "Đậu phộng", "Đồ cay")
+        /** Khớp danh sách ở web (setup.js) và GET me/health-conditions. */
+        val DEFAULT_HEALTH_OPTIONS = listOf(
+            HealthOption("OBESITY", "Thừa cân / béo phì"),
+            HealthOption("GOUT", "Gout"),
+            HealthOption("LIVER", "Bệnh gan"),
+            HealthOption("TODDLER", "Có trẻ dưới 3 tuổi"),
+            HealthOption("DIABETES", "Tiểu đường"),
+            HealthOption("HYPERTENSION", "Cao huyết áp"),
+        )
+        const val DEFAULT_HEALTH_DISCLAIMER = "Gợi ý dinh dưỡng chỉ để tham khảo, không thay thế tư vấn của bác sĩ."
         const val BUDGET_STEP = 50_000L
         const val MIN_BUDGET = 100_000L
         const val MAX_BUDGET = 5_000_000L
     }
 }
+
+data class HealthOption(val key: String, val label: String)
 
 class SetupViewModel(
     private val repository: MealMateRepository = MealMateRepository.instance,
@@ -53,6 +70,11 @@ class SetupViewModel(
         _uiState.update { it.copy(loading = true, loadError = null) }
         viewModelScope.launch {
             val max = repository.getMaxServings()
+            // Danh sách tình trạng sức khỏe là phần phụ: lỗi thì dùng danh sách có sẵn
+            val health = repository.getHealthConditions().getOrNull()
+            val options = health?.items.orEmpty()
+                .mapNotNull { dto -> dto.key?.takeIf { it.isNotBlank() }?.let { HealthOption(it, dto.label?.takeIf { l -> l.isNotBlank() } ?: it) } }
+                .ifEmpty { SetupUiState.DEFAULT_HEALTH_OPTIONS }
             repository.getPreferences()
                 .onSuccess { prefs ->
                     _uiState.update {
@@ -64,6 +86,9 @@ class SetupViewModel(
                             weeklyBudget = prefs.weeklyBudget,
                             avoid = prefs.avoid.toSet(),
                             tastes = prefs.tastes,
+                            healthConditions = prefs.healthConditions.orEmpty().toSet(),
+                            healthOptions = options,
+                            healthDisclaimer = health?.disclaimer?.takeIf { d -> d.isNotBlank() } ?: SetupUiState.DEFAULT_HEALTH_DISCLAIMER,
                         )
                     }
                 }
@@ -81,6 +106,10 @@ class SetupViewModel(
 
     fun toggleAvoid(item: String) = _uiState.update {
         it.copy(avoid = if (item in it.avoid) it.avoid - item else it.avoid + item)
+    }
+
+    fun toggleHealth(key: String) = _uiState.update {
+        it.copy(healthConditions = if (key in it.healthConditions) it.healthConditions - key else it.healthConditions + key)
     }
 
     /** Trả về false nếu đang ở bước đầu (để màn hình tự đóng). */
@@ -107,6 +136,8 @@ class SetupViewModel(
                 weeklyBudget = state.weeklyBudget,
                 tastes = state.tastes,
                 avoid = state.avoid.toList(),
+                // Luôn gửi, kể cả rỗng, để bỏ chọn hết cũng được lưu
+                healthConditions = state.healthConditions.toList(),
             )
             repository.updatePreferences(prefs)
                 .onSuccess {
