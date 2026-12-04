@@ -179,7 +179,7 @@ interface MealMateApi {
         @Query("q") query: String? = null,
         @Query("slot") slot: String? = null,
         @Query("status") status: String? = null,
-        @Query("limit") limit: Int = 100,
+        @Query("limit") limit: Int = 200,
     ): ListResponse<AdminRecipeDto>
 
     @POST("admin/recipes")
@@ -204,7 +204,7 @@ interface MealMateApi {
     suspend fun adminIngredients(
         @Query("q") query: String? = null,
         @Query("group") group: String? = null,
-        @Query("limit") limit: Int = 100,
+        @Query("limit") limit: Int = 200,
     ): ListResponse<AdminIngredientDto>
 
     @POST("admin/ingredients")

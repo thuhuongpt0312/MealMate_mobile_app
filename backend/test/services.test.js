@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { baseSeedRecipes, seedRecipes } from '../src/data/seed.js';
+import { baseSeedRecipes, seedIngredients, seedRecipes } from '../src/data/seed.js';
 import { DAYS_PER_PLAN, generateWeeklyPlan } from '../src/services/mealPlanner.js';
 import { buildShoppingList } from '../src/services/shoppingListBuilder.js';
 
@@ -47,9 +47,11 @@ describe('generateWeeklyPlan', () => {
     assert.equal(plan.totalCost, 117_000 * 2 * 7);
   });
 
-  it('kho 52 món cho phép 7 ngày hoàn toàn không lặp lại món nào', () => {
+  it('kho 67 món và 76 nguyên liệu chuẩn cho phép 7 ngày hoàn toàn không lặp lại món nào', () => {
     const allRecipes = seedRecipes();
-    assert.ok(allRecipes.length >= 50);
+    const allIngredients = seedIngredients();
+    assert.equal(allRecipes.length, 67);
+    assert.equal(allIngredients.length, 76);
     const plan = generateWeeklyPlan({ recipes: allRecipes, servings: 2, startDate: '2026-10-26' });
     const allChosenIds = plan.days.flatMap((d) => d.meals);
     assert.equal(allChosenIds.length, 28);

@@ -28,7 +28,7 @@ object MealImages {
     val RauXanh: Int = R.drawable.img_s15_rauxanh
 
     private val exactDishDrawables: Map<String, Int> = mapOf(
-        // Bữa sáng (13 món)
+        // Bữa sáng (17 món)
         "banh-mi-trung-bo" to R.drawable.meal_banh_mi_trung_bo,
         "pho-ga-ta" to R.drawable.meal_pho_ga_ta,
         "bun-bo-hue-sang" to R.drawable.meal_bun_bo_hue_sang,
@@ -42,8 +42,12 @@ object MealImages {
         "khoai-lang-trung-luoc" to R.drawable.meal_khoai_lang_trung_luoc,
         "sandwich-ca-ngu" to R.drawable.meal_sandwich_ca_ngu,
         "bun-moc-suon-non" to R.drawable.meal_bun_moc_suon_non,
+        "banh-uot-cha-lua" to R.drawable.meal_banh_cuon_cha_lua,
+        "banh-mi-trung-op-la" to R.drawable.meal_banh_mi_trung_bo,
+        "bun-rieu-cua-dong" to R.drawable.meal_bun_moc_suon_non,
+        "pho-bo-tai-nam" to R.drawable.meal_bun_bo_hue_sang,
 
-        // Bữa trưa (14 món)
+        // Bữa trưa (18 món)
         "bun-thit-nuong" to R.drawable.meal_bun_thit_nuong,
         "com-tam-suon-bi" to R.drawable.meal_com_tam_suon_bi,
         "thit-kho-trung-nuoc-dua" to R.drawable.meal_thit_kho_trung_nuoc_dua,
@@ -58,8 +62,12 @@ object MealImages {
         "com-chien-duong-chau" to R.drawable.meal_com_chien_duong_chau,
         "ca-thu-sot-ca-chua" to R.drawable.meal_ca_thu_sot_ca_chua,
         "bun-dau-mam-tom-chay" to R.drawable.meal_bun_dau_mam_tom_chay,
+        "rau-muong-xao-toi" to RauXanh,
+        "canh-ca-chua-trung" to R.drawable.meal_canh_bi_do_thit_bam,
+        "dau-que-xao-toi" to R.drawable.meal_ga_xao_sa_ot,
+        "com-trang" to ComGiaDinh,
 
-        // Bữa tối (14 món)
+        // Bữa tối (19 món)
         "com-ga-gung" to R.drawable.meal_com_ga_gung,
         "canh-chua-ca-loc" to R.drawable.meal_canh_chua_ca_loc,
         "com-ca-hoi-ap-chao" to R.drawable.meal_com_ca_hoi_ap_chao,
@@ -74,8 +82,13 @@ object MealImages {
         "ga-kho-nam-dong-co" to R.drawable.meal_ga_kho_nam_dong_co,
         "dau-hu-sot-nam-chay" to R.drawable.meal_dau_hu_sot_nam_chay,
         "lau-nam-ga-mini" to R.drawable.meal_lau_nam_ga_mini,
+        "canh-rau-ngot-thit-bam" to R.drawable.meal_thit_luoc_ca_phao_canh_cua,
+        "cai-ngot-xao-nam-kim-cham" to R.drawable.meal_dau_hu_sot_nam_chay,
+        "bong-cai-xanh-luoc" to R.drawable.meal_bo_xao_bong_cai,
+        "trung-chien-thit-bam" to R.drawable.meal_canh_bi_do_thit_bam,
+        "thit-nac-rim-tieu" to R.drawable.meal_thit_kho_trung_nuoc_dua,
 
-        // Bữa phụ (11 món)
+        // Bữa phụ (13 món)
         "sua-chua-trai-cay" to R.drawable.meal_sua_chua_trai_cay,
         "sinh-to-bo-sua-tuoi" to R.drawable.meal_sinh_to_bo_sua_tuoi,
         "chuoi-hat-dieu" to R.drawable.meal_chuoi_hat_dieu,
@@ -87,6 +100,8 @@ object MealImages {
         "banh-flan-sua-tuoi" to R.drawable.meal_banh_flan_sua_tuoi,
         "oi-hong-muoi-ot" to R.drawable.meal_oi_hong_muoi_ot,
         "yen-mach-ngam-sua-chua" to R.drawable.meal_yen_mach_ngam_sua_chua,
+        "sua-chua-chuoi" to R.drawable.meal_sua_chua_trai_cay,
+        "sua-chua-xoai-chin" to R.drawable.meal_sua_chua_trai_cay,
     )
 
     private fun normalizeSlug(input: String): String {

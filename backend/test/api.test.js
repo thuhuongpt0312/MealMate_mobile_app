@@ -149,8 +149,8 @@ describe('admin', () => {
     const overview = await call('GET', '/admin/dashboard/overview', { token: admin });
     assert.equal(overview.body.users.total, 1);
     assert.equal(overview.body.mealPlans.total, 1);
-    assert.equal(overview.body.recipes.byStatus.published, 50);
-    assert.equal(overview.body.recipes.byStatus.draft, 2);
+    assert.equal(overview.body.recipes.byStatus.published, 67);
+    assert.equal(overview.body.recipes.byStatus.draft ?? 0, 0);
   });
 
   it('khóa người dùng thì không đăng nhập được, không tự khóa mình', async () => {

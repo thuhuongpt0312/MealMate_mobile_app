@@ -19,7 +19,7 @@ const AI_PROVIDERS = ['mock', 'gemini', 'openai'];
 
 function paginate(list, query) {
   const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
-  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 20));
+  const limit = Math.min(200, Math.max(1, Number.parseInt(query.limit, 10) || 20));
   return { items: list.slice((page - 1) * limit, page * limit), page, limit, total: list.length };
 }
 
