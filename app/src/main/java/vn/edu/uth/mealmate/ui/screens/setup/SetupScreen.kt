@@ -32,7 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +52,7 @@ fun SetupScreen(
     onBack: (() -> Unit)? = null,
     vm: SetupViewModel = viewModel(),
 ) {
-    val state by vm.uiState.collectAsState()
+    val state by vm.uiState.collectAsStateWithLifecycle()
     val goBack: () -> Unit = { if (!vm.back()) onBack?.invoke() }
     // Nút Back của hệ thống lùi về bước trước thay vì thoát màn hình
     BackHandler(enabled = state.step > 1, onBack = goBack)
@@ -70,6 +70,28 @@ fun SetupScreen(
         )
 
         Spacer(Modifier.height(16.dp))
+
+        if (state.loading || state.loadError != null) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (state.loading) {
+                    androidx.compose.material3.CircularProgressIndicator(color = AppColors.Green)
+                } else {
+                    Text(
+                        text = state.loadError.orEmpty(),
+                        fontSize = 14.sp,
+                        color = AppColors.Orange,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    PrimaryButton(label = "Thử lại", onClick = vm::load, showArrow = false)
+                }
+            }
+            return@Column
+        }
 
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             when (state.step) {

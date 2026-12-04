@@ -139,7 +139,7 @@ fun ReportsSection(
                     )
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Text(
-                        text = "Tỉ lệ duy trì người dùng: D1 ${(retention.day1 * 100).toInt()}% • D7 ${(retention.day7 * 100).toInt()}% • D30 ${(retention.day30 * 100).toInt()}%",
+                        text = "Tỉ lệ duy trì người dùng: D1 ${retentionText(retention.day1)} • D7 ${retentionText(retention.day7)} • D30 ${retentionText(retention.day30)}",
                         fontSize = 12.sp,
                         color = Color.DarkGray,
                     )
@@ -326,3 +326,7 @@ private fun ReportStatRow(
         Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = highlightColor)
     }
 }
+
+/** Tỉ lệ 0..1 → "xx%", null (server báo chưa đủ dữ liệu) → "chưa đủ dữ liệu". */
+private fun retentionText(value: Double?): String =
+    if (value == null) "chưa đủ dữ liệu" else "${(value * 100).toInt()}%"

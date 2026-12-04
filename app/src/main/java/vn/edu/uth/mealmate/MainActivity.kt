@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import vn.edu.uth.mealmate.data.local.FavoritesStore
+import vn.edu.uth.mealmate.data.local.NotificationPrefsStore
 import vn.edu.uth.mealmate.data.session.SessionManager
 import vn.edu.uth.mealmate.navigation.MealMateApp
 import vn.edu.uth.mealmate.notifications.MealMateNotifier
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         SessionManager.init(applicationContext)
         FavoritesStore.init(applicationContext)
+        NotificationPrefsStore.init(applicationContext)
         MealMateNotifier.initChannels(applicationContext)
         requestLocalNetworkIfNeeded()
         enableEdgeToEdge()

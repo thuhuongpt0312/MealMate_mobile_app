@@ -33,6 +33,7 @@ data class RecipeDto(
     val calories: Int,
     val ingredients: List<IngredientDto>,
     val imageUrl: String? = null,
+    val available: Boolean? = null,
 )
 
 data class PantryItemDto(
@@ -40,6 +41,22 @@ data class PantryItemDto(
     val name: String,
     val amount: Double,
     val unit: String,
+    val merged: Boolean? = null,
+)
+
+data class MetaDto(
+    val maxServings: Int? = null,
+    val maintenanceMode: Boolean? = null,
+    val defaultWeeklyBudget: Long? = null,
+)
+
+data class UpdateProfileRequest(val name: String)
+
+data class UserNotificationDto(
+    val id: String,
+    val title: String,
+    val body: String,
+    val sentAt: String? = null,
 )
 
 data class NewPantryItem(
@@ -61,6 +78,9 @@ data class MealPlanDto(
     val days: List<PlanDayDto>,
     val totalCost: Long,
     val budget: Long?,
+    val weeklyBudget: Long? = null,
+    val goal: String? = null,
+    val createdAt: String? = null,
     val recipes: Map<String, RecipeDto>? = null, // chỉ có khi GET /meal-plans/{id}
 )
 
@@ -69,6 +89,7 @@ data class CreatePlanRequest(
     val startDate: String? = null,
     val servings: Int? = null,
     val days: Int? = null,
+    val requestId: String? = null,
 )
 
 data class ShoppingItemDto(
@@ -89,7 +110,7 @@ data class ShoppingListDto(
 
 data class BoughtRequest(val bought: Boolean)
 
-data class ListResponse<T>(val items: List<T>, val total: Int)
+data class ListResponse<T>(val items: List<T>, val total: Int, val page: Int? = null, val limit: Int? = null)
 
 interface MealMateApi {
     @POST("auth/register")
@@ -103,6 +124,18 @@ interface MealMateApi {
 
     @GET("auth/me")
     suspend fun me(): MeResponse
+
+    @GET("meta")
+    suspend fun meta(): MetaDto
+
+    @PATCH("me/profile")
+    suspend fun updateProfile(@Body body: UpdateProfileRequest): MeResponse
+
+    @GET("me/notifications")
+    suspend fun myNotifications(): ListResponse<UserNotificationDto>
+
+    @DELETE("meal-plans/{id}")
+    suspend fun deletePlan(@Path("id") id: String): retrofit2.Response<Unit>
 
     @GET("me/preferences")
     suspend fun preferences(): PreferencesDto
@@ -162,7 +195,8 @@ interface MealMateApi {
         @Query("q") query: String? = null,
         @Query("status") status: String? = null,
         @Query("role") role: String? = null,
-        @Query("limit") limit: Int = 100,
+        @Query("limit") limit: Int = 20,
+        @Query("page") page: Int = 1,
     ): ListResponse<AdminUserDto>
 
     @GET("admin/users/{id}")
@@ -179,7 +213,12 @@ interface MealMateApi {
         @Query("q") query: String? = null,
         @Query("slot") slot: String? = null,
         @Query("status") status: String? = null,
+
         @Query("limit") limit: Int = 200,
+
+        @Query("limit") limit: Int = 20,
+        @Query("page") page: Int = 1,
+
     ): ListResponse<AdminRecipeDto>
 
     @POST("admin/recipes")
@@ -204,7 +243,12 @@ interface MealMateApi {
     suspend fun adminIngredients(
         @Query("q") query: String? = null,
         @Query("group") group: String? = null,
+
         @Query("limit") limit: Int = 200,
+
+        @Query("limit") limit: Int = 20,
+        @Query("page") page: Int = 1,
+
     ): ListResponse<AdminIngredientDto>
 
     @POST("admin/ingredients")

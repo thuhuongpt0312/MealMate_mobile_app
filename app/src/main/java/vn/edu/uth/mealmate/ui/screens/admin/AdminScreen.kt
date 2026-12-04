@@ -29,7 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,11 +49,21 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 fun AdminScreen(
     onSwitchToUserApp: () -> Unit = {},
     onLoggedOut: () -> Unit = {},
+    onAdminRevoked: () -> Unit = onSwitchToUserApp,
     vm: AdminViewModel = viewModel(),
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AdminTab.DASHBOARD) }
-    val uiState by vm.uiState.collectAsState()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var confirmLogout by remember { mutableStateOf(false) }
+
+    // 403 ADMIN_REQUIRED: không còn quyền admin → làm mới vai trò rồi về giao diện người dùng
+    LaunchedEffect(uiState.adminRevoked) {
+        if (uiState.adminRevoked) {
+            vn.edu.uth.mealmate.data.repository.MealMateRepository.instance.getMe()
+            onAdminRevoked()
+        }
+    }
 
     LaunchedEffect(uiState.message) {
         val msg = uiState.message
@@ -70,7 +80,7 @@ fun AdminScreen(
                 title = {
                     Column {
                         Text(
-                            text = "MealMate Admin",
+                            text = "Trung tâm điều hành MealMate",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 17.sp,
                             maxLines = 1,
@@ -91,7 +101,7 @@ fun AdminScreen(
                             tint = Color.White,
                         )
                     }
-                    IconButton(onClick = { vm.logout(onLoggedOut) }) {
+                    IconButton(onClick = { confirmLogout = true }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Logout,
                             contentDescription = "Đăng xuất",
@@ -136,6 +146,22 @@ fun AdminScreen(
             }
         },
     ) { innerPadding ->
+        if (confirmLogout) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmLogout = false },
+                title = { Text("Đăng xuất?") },
+                text = { Text("Bạn sẽ quay về màn hình Đăng nhập.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirmLogout = false
+                        vm.logout(onLoggedOut)
+                    }) { Text("Đăng xuất") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirmLogout = false }) { Text("Hủy") }
+                },
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -197,5 +223,17 @@ fun AdminScreen(
                 }
             }
         }
+    }
+}
+
+/** Nút "Tải thêm" cuối danh sách phân trang, ghi rõ đã hiển thị bao nhiêu trên tổng số. */
+@Composable
+internal fun LoadMoreButton(shown: Int, total: Int, onClick: () -> Unit) {
+    if (shown >= total) return
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("Tải thêm ($shown/$total)")
     }
 }

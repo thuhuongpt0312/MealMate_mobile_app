@@ -30,10 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.theme.AppColors
+import vn.edu.uth.mealmate.util.MealPhotos
 
 private data class ImageCreditRow(val layer: String, val screen: String, val license: String)
 
-private val credits = listOf(
+private val baseCredits = listOf(
     ImageCreditRow("img_s01_mamcom", "S01", "Miễn phí"),
     ImageCreditRow("img_s04_comgagung", "S04", "Miễn phí"),
     ImageCreditRow("img_s07_phoga", "S07", "Miễn phí"),
@@ -41,7 +42,14 @@ private val credits = listOf(
     ImageCreditRow("img_s12_comgiadinh", "S12", "Miễn phí"),
     ImageCreditRow("img_s15_rauxanh", "S15", "Miễn phí"),
     ImageCreditRow("img_s16_avatar", "S16", "Tự tạo"),
+    ImageCreditRow("Hình minh họa emoji", "S04–S12", "Emoji hệ thống"),
 )
+
+/** Ảnh món tạo bằng AI (nhập bằng tools/import-meal-photos.mjs) được kê thêm khi có. */
+private val credits: List<ImageCreditRow>
+    get() = baseCredits + listOfNotNull(
+        MealPhotos.byId.size.takeIf { it > 0 }?.let { ImageCreditRow("meal_* ($it ảnh món)", "S04–S12", "Tạo bằng AI (Google Flow)") },
+    )
 
 @Composable
 fun ImageCreditsScreen(onBack: () -> Unit = {}) {

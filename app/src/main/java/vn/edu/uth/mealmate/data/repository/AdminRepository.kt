@@ -24,7 +24,10 @@ import vn.edu.uth.mealmate.data.remote.SaveIngredientRequest
 import vn.edu.uth.mealmate.data.remote.SaveRecipeRequest
 import vn.edu.uth.mealmate.data.remote.SendNotificationRequest
 import vn.edu.uth.mealmate.data.remote.UpdateUserAdminRequest
-import vn.edu.uth.mealmate.data.remote.toUserErrorMessage
+import vn.edu.uth.mealmate.data.remote.parseError
+
+/** Một trang kết quả: [total] là tổng số bản ghi trên server. */
+data class PagedList<T>(val items: List<T>, val total: Int, val page: Int)
 
 class AdminRepository(private val api: MealMateApi = ApiClient.api) {
 
@@ -44,12 +47,14 @@ class AdminRepository(private val api: MealMateApi = ApiClient.api) {
         query: String? = null,
         status: String? = null,
         role: String? = null,
-    ): Result<List<AdminUserDto>> = call {
+        page: Int = 1,
+    ): Result<PagedList<AdminUserDto>> = call {
         adminUsers(
             query = query?.takeIf { it.isNotBlank() },
             status = status?.takeIf { it.isNotBlank() },
             role = role?.takeIf { it.isNotBlank() },
-        ).items
+            page = page,
+        ).let { PagedList(it.items, it.total, page) }
     }
 
     suspend fun getUserDetail(id: String): Result<AdminUserDetailDto> = call { adminUserDetail(id) }
@@ -62,12 +67,14 @@ class AdminRepository(private val api: MealMateApi = ApiClient.api) {
         query: String? = null,
         slot: String? = null,
         status: String? = null,
-    ): Result<List<AdminRecipeDto>> = call {
+        page: Int = 1,
+    ): Result<PagedList<AdminRecipeDto>> = call {
         adminRecipes(
             query = query?.takeIf { it.isNotBlank() },
             slot = slot?.takeIf { it.isNotBlank() },
             status = status?.takeIf { it.isNotBlank() },
-        ).items
+            page = page,
+        ).let { PagedList(it.items, it.total, page) }
     }
 
     suspend fun createRecipe(request: SaveRecipeRequest): Result<AdminRecipeDto> =
@@ -86,11 +93,13 @@ class AdminRepository(private val api: MealMateApi = ApiClient.api) {
     suspend fun getIngredients(
         query: String? = null,
         group: String? = null,
-    ): Result<List<AdminIngredientDto>> = call {
+        page: Int = 1,
+    ): Result<PagedList<AdminIngredientDto>> = call {
         adminIngredients(
             query = query?.takeIf { it.isNotBlank() },
             group = group?.takeIf { it.isNotBlank() },
-        ).items
+            page = page,
+        ).let { PagedList(it.items, it.total, page) }
     }
 
     suspend fun createIngredient(request: SaveIngredientRequest): Result<AdminIngredientDto> =
@@ -131,7 +140,8 @@ class AdminRepository(private val api: MealMateApi = ApiClient.api) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Result.failure(ApiException(e.toUserErrorMessage(), e))
+            val parsed = e.parseError()
+            Result.failure(ApiException(parsed.message, e, parsed.httpCode, parsed.code))
         }
 
     private fun Response<*>.requireSuccess() {

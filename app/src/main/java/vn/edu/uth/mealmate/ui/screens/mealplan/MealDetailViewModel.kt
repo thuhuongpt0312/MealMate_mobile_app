@@ -25,6 +25,33 @@ class MealDetailViewModel(
 
     private var mealId: String? = null
 
+    /** Số phần đang xem; mở từ thực đơn thì theo thực đơn, mở từ Yêu thích thì theo tùy chọn cá nhân. */
+    private val _servings = MutableStateFlow(1)
+    val servings: StateFlow<Int> = _servings.asStateFlow()
+
+    private val _maxServings = MutableStateFlow(MealMateRepository.DEFAULT_MAX_SERVINGS)
+    val maxServings: StateFlow<Int> = _maxServings.asStateFlow()
+
+    private var servingsInitialized = false
+
+    /** [fromArg] > 0 là số người truyền vào; 0 = lấy từ tùy chọn cá nhân. Chỉ khởi tạo một lần. */
+    fun initServings(fromArg: Int) {
+        if (servingsInitialized) return
+        servingsInitialized = true
+        viewModelScope.launch {
+            _maxServings.value = repository.getMaxServings()
+            _servings.value = if (fromArg > 0) {
+                fromArg
+            } else {
+                repository.getPreferences().getOrNull()?.servings ?: 1
+            }.coerceIn(1, _maxServings.value)
+        }
+    }
+
+    fun changeServings(delta: Int) {
+        _servings.value = (_servings.value + delta).coerceIn(1, _maxServings.value)
+    }
+
     fun load(id: String) {
         if (id == mealId && _uiState.value is MealDetailUiState.Success) return
         mealId = id

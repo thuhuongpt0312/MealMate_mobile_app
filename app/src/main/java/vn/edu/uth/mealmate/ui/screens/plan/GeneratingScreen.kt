@@ -28,10 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,13 +55,14 @@ fun GeneratingScreen(
     onBack: () -> Unit = {},
     vm: GeneratingViewModel = viewModel(),
 ) {
-    val state by vm.uiState.collectAsState()
-    var animatedStep by remember { mutableIntStateOf(0) }
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    // rememberSaveable: xoay màn hình không làm animation chạy lại từ đầu
+    var animatedStep by rememberSaveable { mutableIntStateOf(0) }
 
     // Gọi API song song với animation; bước cuối chỉ được tick khi server đã tạo xong thực đơn
     LaunchedEffect(Unit) {
         vm.start(days, servings)
-        for (step in 1..3) {
+        for (step in (animatedStep + 1)..3) {
             delay(650)
             animatedStep = step
         }
@@ -72,7 +73,8 @@ fun GeneratingScreen(
     LaunchedEffect(finished) {
         if (finished) {
             delay(400)
-            onDone(done!!.planId)
+            vm.accept(done!!.planId)
+            onDone(done.planId)
         }
     }
 

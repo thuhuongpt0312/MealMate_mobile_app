@@ -21,6 +21,11 @@ data class SetupUiState(
     val tastes: List<String> = emptyList(),
     val saving: Boolean = false,
     val error: String? = null,
+    /** Đang tải tùy chọn hiện có từ server. */
+    val loading: Boolean = true,
+    /** Tải tùy chọn thất bại: không cho lưu để khỏi ghi đè bằng giá trị mặc định. */
+    val loadError: String? = null,
+    val maxServings: Int = MealMateRepository.DEFAULT_MAX_SERVINGS,
 ) {
     companion object {
         const val STEPS = 3
@@ -40,23 +45,33 @@ class SetupViewModel(
     val uiState: StateFlow<SetupUiState> = _uiState.asStateFlow()
 
     init {
-        // Mở lại từ màn Cá nhân thì điền sẵn tùy chọn đang có
+        load()
+    }
+
+    /** Điền sẵn tùy chọn đang có; lỗi thì báo và cho thử lại, không cho lưu đè giá trị mặc định. */
+    fun load() {
+        _uiState.update { it.copy(loading = true, loadError = null) }
         viewModelScope.launch {
-            repository.getPreferences().onSuccess { prefs ->
-                _uiState.update {
-                    it.copy(
-                        servings = prefs.servings,
-                        goal = prefs.goal,
-                        weeklyBudget = prefs.weeklyBudget,
-                        avoid = prefs.avoid.toSet(),
-                        tastes = prefs.tastes,
-                    )
+            val max = repository.getMaxServings()
+            repository.getPreferences()
+                .onSuccess { prefs ->
+                    _uiState.update {
+                        it.copy(
+                            loading = false,
+                            maxServings = max,
+                            servings = prefs.servings.coerceIn(1, max),
+                            goal = prefs.goal,
+                            weeklyBudget = prefs.weeklyBudget,
+                            avoid = prefs.avoid.toSet(),
+                            tastes = prefs.tastes,
+                        )
+                    }
                 }
-            }
+                .onFailure { e -> _uiState.update { it.copy(loading = false, loadError = e.message.orEmpty(), maxServings = max) } }
         }
     }
 
-    fun setServings(value: Int) = _uiState.update { it.copy(servings = value.coerceIn(1, 10)) }
+    fun setServings(value: Int) = _uiState.update { it.copy(servings = value.coerceIn(1, it.maxServings)) }
 
     fun setGoal(value: String) = _uiState.update { it.copy(goal = value) }
 
@@ -79,7 +94,7 @@ class SetupViewModel(
     /** Sang bước sau; ở bước cuối thì lưu lên server rồi gọi [onFinished]. */
     fun next(onFinished: () -> Unit) {
         val state = _uiState.value
-        if (state.saving) return
+        if (state.saving || state.loading || state.loadError != null) return
         if (state.step < SetupUiState.STEPS) {
             _uiState.update { it.copy(step = it.step + 1) }
             return

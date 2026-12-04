@@ -24,6 +24,8 @@ data class HomeUiState(
     val plan: MealPlanDto? = null,
     /** Món của bữa sắp tới hôm nay, null nếu hôm nay không nằm trong thực đơn. */
     val nextMeal: RecipeDto? = null,
+    /** Số tiền còn phải mua theo danh sách mua sắm, null nếu chưa có. */
+    val remaining: Long? = null,
     val error: String? = null,
 )
 
@@ -44,15 +46,19 @@ class HomeViewModel(
 
             val planResult = plan.await()
             val activePlan = planResult.getOrNull()
-            val preferences = prefs.await().getOrNull()
+            val prefsResult = prefs.await()
+            val meResult = me.await()
+            val preferences = prefsResult.getOrNull()
+            val remaining = activePlan?.let { repository.getShoppingList(it.id).getOrNull()?.remaining }
             _uiState.value = HomeUiState(
                 loading = false,
-                userName = me.await().getOrNull()?.name,
+                remaining = remaining,
+                userName = meResult.getOrNull()?.name,
                 servings = preferences?.servings,
                 weeklyBudget = activePlan?.budget ?: preferences?.weeklyBudget,
                 plan = activePlan,
                 nextMeal = activePlan?.let(::nextMealToday),
-                error = planResult.exceptionOrNull()?.message,
+                error = (planResult.exceptionOrNull() ?: meResult.exceptionOrNull() ?: prefsResult.exceptionOrNull())?.message,
             )
         }
     }

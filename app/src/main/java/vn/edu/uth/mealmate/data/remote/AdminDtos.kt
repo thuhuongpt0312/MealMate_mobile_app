@@ -5,6 +5,7 @@ data class AdminUsersSummaryDto(
     val active: Int = 0,
     val locked: Int = 0,
     val newLast7Days: Int = 0,
+    val admins: Int = 0,
 )
 
 data class AdminRecipesSummaryDto(
@@ -149,9 +150,17 @@ data class AdminCostReportDto(
 data class AdminRetentionDto(
     val totalUsers: Int = 0,
     val usersWithPlans: Int = 0,
-    val day1: Double = 0.0,
-    val day7: Double = 0.0,
-    val day30: Double = 0.0,
+    /** Tỉ lệ 0..1, null = chưa đủ dữ liệu. */
+    val day1: Double? = null,
+    val day7: Double? = null,
+    val day30: Double? = null,
+    val eligible: AdminRetentionEligibleDto? = null,
+)
+
+data class AdminRetentionEligibleDto(
+    val day1: Int = 0,
+    val day7: Int = 0,
+    val day30: Int = 0,
 )
 
 data class AdminExportCsvDto(
@@ -182,6 +191,8 @@ data class AdminSystemSettingsDto(
     val autoDeduplicate: Boolean = true,
     val aiProvider: String = "mock",
     val maintenanceMode: Boolean = false,
+    /** Chỉ đọc từ server, các provider khác chỉ lưu cấu hình, chưa được dùng. */
+    val supportedAiProviders: List<String>? = null,
 )
 
 data class AdminAuditLogDto(

@@ -1,31 +1,51 @@
 import { Router } from 'express';
 import { store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
-import { hashPassword, issueToken, publicUser, verifyPassword } from '../services/auth.js';
-import { HttpError } from '../utils/http.js';
-import { isEmail, requireFields } from '../utils/validate.js';
+import {
+  clearLoginFailures, hashPassword, issueToken, loginBlockedFor, publicUser, recordLoginFailure, verifyPassword,
+} from '../services/auth.js';
+import { ERROR_CODES, HttpError } from '../utils/http.js';
+import { isEmail, requireFields, requireText } from '../utils/validate.js';
 
 const router = Router();
+
+const passwordOf = (value) => {
+  if (typeof value !== 'string') throw new HttpError(400, 'Mật khẩu phải là chuỗi ký tự');
+  if (value.length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
+  if (value.length > 128) throw new HttpError(400, 'Mật khẩu tối đa 128 ký tự');
+  return value;
+};
 
 // S02 · Tạo tài khoản
 router.post('/register', (req, res) => {
   requireFields(req.body, ['name', 'email', 'password']);
-  const { name, email, password } = req.body;
+  const name = requireText(req.body.name, 'Họ và tên', { max: 60 });
+  const { email } = req.body;
   if (!isEmail(email)) throw new HttpError(400, 'Email không hợp lệ');
-  if (String(password).length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
+  const password = passwordOf(req.body.password);
   if (store.findUserByEmail(email)) throw new HttpError(409, 'Email đã được sử dụng');
 
-  const user = store.createUser({ name: String(name).trim(), email, passwordHash: hashPassword(String(password)) });
+  const user = store.createUser({ name, email, passwordHash: hashPassword(password) });
   res.status(201).json({ user: publicUser(user), ...issueToken(user.id) });
 });
 
 router.post('/login', (req, res) => {
   requireFields(req.body, ['email', 'password']);
-  const user = store.findUserByEmail(String(req.body.email));
-  if (!user || !verifyPassword(String(req.body.password), user.passwordHash)) {
+  if (typeof req.body.email !== 'string' || typeof req.body.password !== 'string') {
+    throw new HttpError(400, 'Email và mật khẩu phải là chuỗi ký tự');
+  }
+  const email = req.body.email.trim().toLowerCase();
+  const waitMinutes = loginBlockedFor(email);
+  if (waitMinutes) {
+    throw new HttpError(429, `Bạn đã nhập sai quá nhiều lần. Thử lại sau ${waitMinutes} phút.`, undefined, ERROR_CODES.RATE_LIMITED);
+  }
+  const user = store.findUserByEmail(email);
+  if (!user || !verifyPassword(req.body.password, user.passwordHash)) {
+    recordLoginFailure(email);
     throw new HttpError(401, 'Email hoặc mật khẩu không đúng');
   }
-  if (user.status !== 'active') throw new HttpError(403, 'Tài khoản đã bị khóa');
+  if (user.status !== 'active') throw new HttpError(403, 'Tài khoản đã bị khóa', undefined, ERROR_CODES.ACCOUNT_LOCKED);
+  clearLoginFailures(email);
   res.json({ user: publicUser(user), ...issueToken(user.id) });
 });
 

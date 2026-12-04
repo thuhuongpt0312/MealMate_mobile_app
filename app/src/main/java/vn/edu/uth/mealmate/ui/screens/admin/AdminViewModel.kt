@@ -25,12 +25,15 @@ import vn.edu.uth.mealmate.data.remote.PopularRecipeDto
 import vn.edu.uth.mealmate.data.remote.SaveIngredientRequest
 import vn.edu.uth.mealmate.data.remote.SaveRecipeRequest
 import vn.edu.uth.mealmate.data.repository.AdminRepository
+import vn.edu.uth.mealmate.data.repository.ApiException
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
 
 data class AdminUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val message: String? = null,
+    /** Server báo 403 ADMIN_REQUIRED: tài khoản không còn quyền admin, màn hình quay về giao diện người dùng. */
+    val adminRevoked: Boolean = false,
 
     // Tổng quan
     val overview: AdminOverviewDto = AdminOverviewDto(),
@@ -43,17 +46,23 @@ data class AdminUiState(
     val recipeQuery: String = "",
     val recipeSlotFilter: String? = null,
     val recipeStatusFilter: String? = null,
+    val recipeTotal: Int = 0,
+    val recipePage: Int = 1,
 
     // Nguyên liệu
     val ingredients: List<AdminIngredientDto> = emptyList(),
     val ingredientQuery: String = "",
     val ingredientGroupFilter: String? = null,
+    val ingredientTotal: Int = 0,
+    val ingredientPage: Int = 1,
 
     // Người dùng
     val users: List<AdminUserDto> = emptyList(),
     val userQuery: String = "",
     val userStatusFilter: String? = null,
     val userRoleFilter: String? = null,
+    val userTotal: Int = 0,
+    val userPage: Int = 1,
     val selectedUserDetail: AdminUserDetailDto? = null,
 
     // Báo cáo & Thông báo
@@ -116,6 +125,10 @@ class AdminViewModel(
             val notifRes = notifDef.await()
             val settingsRes = settingsDef.await()
             val logsRes = logsDef.await()
+            listOf(
+                overviewRes, activityRes, popularRes, plansRes, recipesRes, ingredientsRes,
+                usersRes, costRes, retentionRes, notifRes, settingsRes, logsRes,
+            ).forEach { r -> r.exceptionOrNull()?.let { checkRevoked(it) } }
             val firstError = overviewRes.exceptionOrNull()?.message
 
             _uiState.update { cur ->
@@ -126,9 +139,15 @@ class AdminViewModel(
                     activity = activityRes.map { it.items }.getOrElse { cur.activity },
                     popularRecipes = popularRes.getOrElse { cur.popularRecipes },
                     recentPlans = plansRes.getOrElse { cur.recentPlans },
-                    recipes = recipesRes.getOrElse { cur.recipes },
-                    ingredients = ingredientsRes.getOrElse { cur.ingredients },
-                    users = usersRes.getOrElse { cur.users },
+                    recipes = recipesRes.map { it.items }.getOrElse { cur.recipes },
+                    recipeTotal = recipesRes.map { it.total }.getOrElse { cur.recipeTotal },
+                    recipePage = 1,
+                    ingredients = ingredientsRes.map { it.items }.getOrElse { cur.ingredients },
+                    ingredientTotal = ingredientsRes.map { it.total }.getOrElse { cur.ingredientTotal },
+                    ingredientPage = 1,
+                    users = usersRes.map { it.items }.getOrElse { cur.users },
+                    userTotal = usersRes.map { it.total }.getOrElse { cur.userTotal },
+                    userPage = 1,
                     costReport = costRes.getOrElse { cur.costReport },
                     retention = retentionRes.getOrElse { cur.retention },
                     notifications = notifRes.getOrElse { cur.notifications },
@@ -137,6 +156,54 @@ class AdminViewModel(
                 )
             }
         }
+    }
+
+    // --- Phân trang ("Tải thêm") ---
+    fun loadMoreRecipes() {
+        val cur = _uiState.value
+        if (cur.recipes.size >= cur.recipeTotal) return
+        viewModelScope.launch {
+            adminRepo.getRecipes(cur.recipeQuery, cur.recipeSlotFilter, cur.recipeStatusFilter, cur.recipePage + 1)
+                .onSuccess { r ->
+                    _uiState.update { it.copy(recipes = it.recipes + r.items, recipeTotal = r.total, recipePage = r.page) }
+                }
+                .onFailure { e -> fail(e) }
+        }
+    }
+
+    fun loadMoreIngredients() {
+        val cur = _uiState.value
+        if (cur.ingredients.size >= cur.ingredientTotal) return
+        viewModelScope.launch {
+            adminRepo.getIngredients(cur.ingredientQuery, cur.ingredientGroupFilter, cur.ingredientPage + 1)
+                .onSuccess { r ->
+                    _uiState.update {
+                        it.copy(ingredients = it.ingredients + r.items, ingredientTotal = r.total, ingredientPage = r.page)
+                    }
+                }
+                .onFailure { e -> fail(e) }
+        }
+    }
+
+    fun loadMoreUsers() {
+        val cur = _uiState.value
+        if (cur.users.size >= cur.userTotal) return
+        viewModelScope.launch {
+            adminRepo.getUsers(cur.userQuery, cur.userStatusFilter, cur.userRoleFilter, cur.userPage + 1)
+                .onSuccess { r ->
+                    _uiState.update { it.copy(users = it.users + r.items, userTotal = r.total, userPage = r.page) }
+                }
+                .onFailure { e -> fail(e) }
+        }
+    }
+
+    private fun checkRevoked(e: Throwable) {
+        if ((e as? ApiException)?.isAdminRequired == true) _uiState.update { it.copy(adminRevoked = true) }
+    }
+
+    private fun fail(e: Throwable, fallback: String? = null) {
+        checkRevoked(e)
+        _uiState.update { it.copy(message = e.message ?: fallback) }
     }
 
     // --- Món ăn ---
@@ -150,8 +217,8 @@ class AdminViewModel(
         }
         viewModelScope.launch {
             adminRepo.getRecipes(query, slot, status)
-                .onSuccess { list -> _uiState.update { it.copy(recipes = list) } }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onSuccess { r -> _uiState.update { it.copy(recipes = r.items, recipeTotal = r.total, recipePage = 1) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -163,18 +230,12 @@ class AdminViewModel(
                 adminRepo.updateRecipe(editingId, request)
             }
             res.onSuccess { saved ->
-                // Nếu tạo mới kèm trạng thái khác draft (ví dụ published), cập nhật luôn
-                if (editingId == null && !request.status.isNullOrBlank() && request.status != saved.status) {
-                    adminRepo.setRecipeStatus(saved.id, request.status)
-                }
                 _uiState.update {
                     it.copy(message = if (editingId == null) "Đã thêm món \"${saved.name}\"" else "Đã cập nhật món \"${saved.name}\"")
                 }
                 onSuccess()
                 refreshAfterMutation()
-            }.onFailure { e ->
-                _uiState.update { it.copy(message = e.message ?: "Không thể lưu món ăn") }
-            }
+            }.onFailure { e -> fail(e, "Không thể lưu món ăn") }
         }
     }
 
@@ -187,7 +248,7 @@ class AdminViewModel(
                     }
                     refreshAfterMutation()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -198,7 +259,7 @@ class AdminViewModel(
                     _uiState.update { it.copy(message = "Đã xóa món ăn") }
                     refreshAfterMutation()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -210,8 +271,8 @@ class AdminViewModel(
         _uiState.update { it.copy(ingredientQuery = query, ingredientGroupFilter = group) }
         viewModelScope.launch {
             adminRepo.getIngredients(query, group)
-                .onSuccess { list -> _uiState.update { it.copy(ingredients = list) } }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onSuccess { r -> _uiState.update { it.copy(ingredients = r.items, ingredientTotal = r.total, ingredientPage = 1) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -228,9 +289,7 @@ class AdminViewModel(
                 }
                 onSuccess()
                 refreshAfterMutation()
-            }.onFailure { e ->
-                _uiState.update { it.copy(message = e.message ?: "Không thể lưu nguyên liệu") }
-            }
+            }.onFailure { e -> fail(e, "Không thể lưu nguyên liệu") }
         }
     }
 
@@ -241,7 +300,7 @@ class AdminViewModel(
                     _uiState.update { it.copy(message = "Đã xóa nguyên liệu") }
                     refreshAfterMutation()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -256,8 +315,8 @@ class AdminViewModel(
         }
         viewModelScope.launch {
             adminRepo.getUsers(query, status, role)
-                .onSuccess { list -> _uiState.update { it.copy(users = list) } }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onSuccess { r -> _uiState.update { it.copy(users = r.items, userTotal = r.total, userPage = 1) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -265,7 +324,7 @@ class AdminViewModel(
         viewModelScope.launch {
             adminRepo.getUserDetail(userId)
                 .onSuccess { detail -> _uiState.update { it.copy(selectedUserDetail = detail) } }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -291,7 +350,7 @@ class AdminViewModel(
                     }
                     refreshAfterMutation()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -309,7 +368,7 @@ class AdminViewModel(
                     }
                     refreshAfterMutation()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -319,7 +378,7 @@ class AdminViewModel(
         viewModelScope.launch {
             adminRepo.getCostReport(period)
                 .onSuccess { report -> _uiState.update { it.copy(costReport = report) } }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -331,7 +390,7 @@ class AdminViewModel(
                     _uiState.update { it.copy(exportedCsv = csv, message = "Đã xuất ${csv.filename}") }
                     refreshAuditLogs()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -352,7 +411,7 @@ class AdminViewModel(
                     onSuccess()
                     refreshAuditLogs()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -366,7 +425,7 @@ class AdminViewModel(
                     }
                     refreshAuditLogs()
                 }
-                .onFailure { e -> _uiState.update { it.copy(message = e.message) } }
+                .onFailure { e -> fail(e) }
         }
     }
 
@@ -397,9 +456,15 @@ class AdminViewModel(
             _uiState.update { state ->
                 state.copy(
                     overview = ovRes.getOrElse { state.overview },
-                    recipes = recRes.getOrElse { state.recipes },
-                    ingredients = ingRes.getOrElse { state.ingredients },
-                    users = usrRes.getOrElse { state.users },
+                    recipes = recRes.map { it.items }.getOrElse { state.recipes },
+                    recipeTotal = recRes.map { it.total }.getOrElse { state.recipeTotal },
+                    recipePage = 1,
+                    ingredients = ingRes.map { it.items }.getOrElse { state.ingredients },
+                    ingredientTotal = ingRes.map { it.total }.getOrElse { state.ingredientTotal },
+                    ingredientPage = 1,
+                    users = usrRes.map { it.items }.getOrElse { state.users },
+                    userTotal = usrRes.map { it.total }.getOrElse { state.userTotal },
+                    userPage = 1,
                     auditLogs = logsRes.getOrElse { state.auditLogs },
                 )
             }

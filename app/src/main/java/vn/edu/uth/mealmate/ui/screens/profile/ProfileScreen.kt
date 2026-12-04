@@ -29,6 +29,13 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -36,7 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,13 +66,15 @@ fun ProfileScreen(
     onOpenAdmin: () -> Unit = {},
     vm: ProfileViewModel = viewModel(),
 ) {
-    val uiState by vm.uiState.collectAsState()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
     // Mỗi lần mở tab thì lấy lại thông tin, vì tùy chọn có thể vừa được sửa ở màn Thiết lập
     LaunchedEffect(Unit) { vm.loadProfile() }
     val loaded = uiState as? ProfileUiState.Success
     val user = loaded?.user
     val prefs = loaded?.preferences
     val placeholder = if (uiState is ProfileUiState.Loading) "Đang tải…" else "—"
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showNameDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -266,7 +275,7 @@ fun ProfileScreen(
                 icon = Icons.Outlined.Person,
                 title = "Thông tin cá nhân",
                 sub = user?.name ?: placeholder,
-                onClick = onEditPreferences,
+                onClick = { if (user != null) showNameDialog = true },
             )
             ProfileMenuItem(
                 icon = Icons.Outlined.FavoriteBorder,
@@ -305,12 +314,63 @@ fun ProfileScreen(
             ProfileMenuItem(
                 icon = Icons.AutoMirrored.Outlined.Logout,
                 title = "Đăng xuất",
-                onClick = vm::logout,
+                onClick = { showLogoutConfirm = true },
                 isDestructive = true,
             )
         }
 
         Spacer(Modifier.height(24.dp))
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("Đăng xuất?") },
+            text = { Text("Bạn sẽ quay về màn hình Đăng nhập.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutConfirm = false
+                    vm.logout()
+                }) { Text("Đăng xuất", color = Color.Red) }
+            },
+            dismissButton = { TextButton(onClick = { showLogoutConfirm = false }) { Text("Hủy") } },
+        )
+    }
+
+    if (showNameDialog && user != null) {
+        var name by rememberSaveable { mutableStateOf(user.name) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!saving) showNameDialog = false },
+            title = { Text("Đổi tên hiển thị") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it.take(60) },
+                        singleLine = true,
+                        label = { Text("Tên của bạn") },
+                        isError = error != null,
+                    )
+                    error?.let { Text(it, color = AppColors.Orange, fontSize = 12.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving && name.isNotBlank(),
+                    onClick = {
+                        saving = true
+                        error = null
+                        vm.updateName(name) { err ->
+                            saving = false
+                            if (err == null) showNameDialog = false else error = err
+                        }
+                    },
+                ) { Text(if (saving) "Đang lưu…" else "Lưu") }
+            },
+            dismissButton = { TextButton(enabled = !saving, onClick = { showNameDialog = false }) { Text("Hủy") } },
+        )
     }
 }
 

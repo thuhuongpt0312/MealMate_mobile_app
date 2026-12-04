@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import vn.edu.uth.mealmate.data.session.SessionManager
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +29,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,29 +56,40 @@ import vn.edu.uth.mealmate.util.MealImages
 
 @Composable
 fun RegisterScreen(
+    startInLoginMode: Boolean = false,
     onRegister: () -> Unit = {},
     onLogin: (UserDto) -> Unit = { onRegister() },
     vm: AuthViewModel = viewModel(),
 ) {
     // rememberSaveable để xoay màn hình không mất chữ đang gõ (mật khẩu thì không lưu)
-    var isLoginMode by rememberSaveable { mutableStateOf(false) }
+    var isLoginMode by rememberSaveable { mutableStateOf(startInLoginMode) }
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
-    val uiState by vm.uiState.collectAsState()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    // Lý do bị đăng xuất tự động (phiên hết hạn / tài khoản bị khóa)
+    val logoutReason by SessionManager.logoutReason.collectAsStateWithLifecycle()
 
+    // Lỗi kiểm tra tại chỗ, hiển thị ngay dưới ô liên quan
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+
+    // imePadding + verticalScroll: bàn phím không che form, người dùng cuộn tới ô đang nhập được
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AppColors.Cream),
+            .background(AppColors.Cream)
+            .imePadding()
+            .verticalScroll(rememberScrollState()),
     ) {
         // --- Phần hình ảnh trên ---
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.38f)
+                .height(220.dp)
                 .background(AppColors.GreenDark),
         ) {
             Image(
@@ -104,16 +117,11 @@ fun RegisterScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.62f)
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(AppColors.Surface)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (isLoginMode) "Đăng nhập" else "Tạo tài khoản",
                     fontSize = 24.sp,
@@ -127,6 +135,21 @@ fun RegisterScreen(
                     color = AppColors.Muted,
                 )
 
+                if (isLoginMode && logoutReason != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = logoutReason.orEmpty(),
+                        color = AppColors.Orange,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AppColors.GreenSoft.copy(alpha = 0.5f))
+                            .padding(10.dp),
+                    )
+                }
+
                 Spacer(Modifier.height(18.dp))
 
                 if (!isLoginMode) {
@@ -135,7 +158,13 @@ fun RegisterScreen(
                     OutlinedTextField(
                         value = name,
                         placeholder = { Text("Nguyễn Minh Anh") },
+
                         onValueChange = { name = it.replace("\n", "").replace("\r", "") },
+
+                        onValueChange = { name = it; nameError = null },
+                        isError = nameError != null,
+                        supportingText = nameError?.let { e -> { Text(e) } },
+
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
@@ -152,7 +181,13 @@ fun RegisterScreen(
                 OutlinedTextField(
                     value = email,
                     placeholder = { Text("ban@example.com") },
+
                     onValueChange = { email = it.replace("\n", "").replace("\r", "") },
+
+                    onValueChange = { email = it; emailError = null },
+                    isError = emailError != null,
+                    supportingText = emailError?.let { e -> { Text(e) } },
+
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -169,7 +204,13 @@ fun RegisterScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = password,
+
                     onValueChange = { password = it.replace("\n", "").replace("\r", "") },
+
+                    onValueChange = { password = it; passwordError = null },
+                    isError = passwordError != null,
+                    supportingText = passwordError?.let { e -> { Text(e) } },
+
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -209,7 +250,19 @@ fun RegisterScreen(
                     PrimaryButton(
                         label = if (isLoginMode) "Đăng nhập" else "Tạo tài khoản",
                         onClick = {
+
                             val cleanPassword = password.trim()
+
+                            val emailOk = android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
+                            nameError = if (!isLoginMode && name.isBlank()) "Vui lòng nhập họ và tên" else null
+                            emailError = if (!emailOk && (!isLoginMode || email.isBlank())) "Email chưa đúng định dạng" else null
+                            passwordError = when {
+                                password.isEmpty() -> "Vui lòng nhập mật khẩu"
+                                !isLoginMode && password.length < 6 -> "Mật khẩu cần ít nhất 6 ký tự"
+                                else -> null
+                            }
+                            if (nameError != null || emailError != null || passwordError != null) return@PrimaryButton
+
                             if (isLoginMode) {
                                 vm.login(email.trim(), cleanPassword, onSuccess = onLogin)
                             } else {
@@ -237,6 +290,9 @@ fun RegisterScreen(
                         color = AppColors.Green,
                         modifier = Modifier.clickable {
                             isLoginMode = !isLoginMode
+                            nameError = null
+                            emailError = null
+                            passwordError = null
                             vm.resetState()
                         },
                     )

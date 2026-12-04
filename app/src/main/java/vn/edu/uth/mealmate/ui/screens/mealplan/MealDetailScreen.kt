@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocalFireDepartment
@@ -31,7 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,18 +60,23 @@ import vn.edu.uth.mealmate.util.formatVnd
 @Composable
 fun MealDetailScreen(
     mealId: String,
-    servings: Int = 1,
+    servings: Int = 0,
     onBack: () -> Unit = {},
     vm: MealDetailViewModel = viewModel(),
 ) {
     LaunchedEffect(mealId) { vm.load(mealId) }
-    val uiState by vm.uiState.collectAsState()
-    val favorites by FavoritesStore.ids.collectAsState()
+    LaunchedEffect(servings) { vm.initServings(servings) }
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val currentServings by vm.servings.collectAsStateWithLifecycle()
+    val maxServings by vm.maxServings.collectAsStateWithLifecycle()
+    val favorites by FavoritesStore.ids.collectAsStateWithLifecycle()
 
     when (val state = uiState) {
         is MealDetailUiState.Success -> MealDetailContent(
             meal = state.meal,
-            servings = servings,
+            servings = currentServings,
+            maxServings = maxServings,
+            onChangeServings = vm::changeServings,
             isFavorite = state.meal.id in favorites,
             onToggleFavorite = { FavoritesStore.toggle(state.meal.id) },
             onBack = onBack,
@@ -89,6 +96,8 @@ fun MealDetailScreen(
 private fun MealDetailContent(
     meal: Meal,
     servings: Int,
+    maxServings: Int,
+    onChangeServings: (Int) -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
@@ -179,7 +188,33 @@ private fun MealDetailContent(
                 lineHeight = 18.sp,
             )
 
-            Spacer(Modifier.height(20.dp))
+            if (!meal.available) {
+                Spacer(Modifier.height(6.dp))
+                Text("Món đã ngừng phục vụ", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.Orange)
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // Bộ đếm số phần
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppColors.Cream)
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Số người ăn", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = AppColors.Ink, modifier = Modifier.weight(1f))
+                IconButton(onClick = { onChangeServings(-1) }, enabled = servings > 1) {
+                    Icon(Icons.Filled.Remove, contentDescription = "Bớt một người", tint = AppColors.Ink)
+                }
+                Text("$servings", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AppColors.Ink)
+                IconButton(onClick = { onChangeServings(1) }, enabled = servings < maxServings) {
+                    Icon(Icons.Filled.Add, contentDescription = "Thêm một người", tint = AppColors.Ink)
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
 
             // 3 Stat Boxes
             Row(

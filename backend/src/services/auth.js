@@ -39,10 +39,14 @@ export function publicUser(user) {
 }
 
 /** Tài khoản admin mặc định để đăng nhập trang quản trị khi chạy local. */
-export const DEFAULT_ADMIN = { name: 'Quản trị viên', email: 'admin@mealmate.local', password: 'admin123' };
+export const DEFAULT_ADMIN = { name: 'Quản trị viên', email: 'admin@mealmate.local', password: config.adminPassword };
+
+/** true nếu đã tạo tài khoản admin mặc định trong lần khởi động này (để chỉ in mật khẩu khi cần). */
+export let createdDefaultAdmin = false;
 
 export function ensureDefaultAdmin() {
   if (store.findUserByEmail(DEFAULT_ADMIN.email)) return;
+  createdDefaultAdmin = true;
   store.createUser({
     name: DEFAULT_ADMIN.name,
     email: DEFAULT_ADMIN.email,
@@ -50,3 +54,27 @@ export function ensureDefaultAdmin() {
     role: 'admin',
   });
 }
+
+// ---------- Chống dò mật khẩu: tối đa 5 lần sai trong 15 phút cho mỗi email ----------
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const MAX_FAILURES = 5;
+const failures = new Map(); // email -> { count, firstAt }
+
+export function loginBlockedFor(email) {
+  const entry = failures.get(email);
+  if (!entry) return 0;
+  const elapsed = Date.now() - entry.firstAt;
+  if (elapsed > LOGIN_WINDOW_MS) {
+    failures.delete(email);
+    return 0;
+  }
+  return entry.count >= MAX_FAILURES ? Math.ceil((LOGIN_WINDOW_MS - elapsed) / 60_000) : 0;
+}
+
+export function recordLoginFailure(email) {
+  const entry = failures.get(email);
+  if (!entry || Date.now() - entry.firstAt > LOGIN_WINDOW_MS) failures.set(email, { count: 1, firstAt: Date.now() });
+  else entry.count++;
+}
+
+export const clearLoginFailures = (email) => failures.delete(email);
