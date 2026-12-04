@@ -158,9 +158,13 @@ fun RegisterScreen(
                     OutlinedTextField(
                         value = name,
                         placeholder = { Text("Nguyễn Minh Anh") },
+
+                        onValueChange = { name = it.replace("\n", "").replace("\r", "") },
+
                         onValueChange = { name = it; nameError = null },
                         isError = nameError != null,
                         supportingText = nameError?.let { e -> { Text(e) } },
+
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true,
@@ -177,9 +181,13 @@ fun RegisterScreen(
                 OutlinedTextField(
                     value = email,
                     placeholder = { Text("ban@example.com") },
+
+                    onValueChange = { email = it.replace("\n", "").replace("\r", "") },
+
                     onValueChange = { email = it; emailError = null },
                     isError = emailError != null,
                     supportingText = emailError?.let { e -> { Text(e) } },
+
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -196,9 +204,13 @@ fun RegisterScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = password,
+
+                    onValueChange = { password = it.replace("\n", "").replace("\r", "") },
+
                     onValueChange = { password = it; passwordError = null },
                     isError = passwordError != null,
                     supportingText = passwordError?.let { e -> { Text(e) } },
+
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     singleLine = true,
@@ -238,6 +250,9 @@ fun RegisterScreen(
                     PrimaryButton(
                         label = if (isLoginMode) "Đăng nhập" else "Tạo tài khoản",
                         onClick = {
+
+                            val cleanPassword = password.trim()
+
                             val emailOk = android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
                             nameError = if (!isLoginMode && name.isBlank()) "Vui lòng nhập họ và tên" else null
                             emailError = if (!emailOk && (!isLoginMode || email.isBlank())) "Email chưa đúng định dạng" else null
@@ -247,10 +262,11 @@ fun RegisterScreen(
                                 else -> null
                             }
                             if (nameError != null || emailError != null || passwordError != null) return@PrimaryButton
+
                             if (isLoginMode) {
-                                vm.login(email.trim(), password, onSuccess = onLogin)
+                                vm.login(email.trim(), cleanPassword, onSuccess = onLogin)
                             } else {
-                                vm.register(name.trim(), email.trim(), password, onSuccess = { onRegister() })
+                                vm.register(name.trim(), email.trim(), cleanPassword, onSuccess = { onRegister() })
                             }
                         },
                     )

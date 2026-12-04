@@ -23,10 +23,15 @@ const AI_PROVIDERS = ['mock', 'gemini', 'openai'];
 const SUPPORTED_AI_PROVIDERS = ['mock'];
 
 function paginate(list, query) {
+
+  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(query.limit, 10) || 20));
+
   const parsedLimit = Number.parseInt(query.limit, 10);
   const limit = Number.isNaN(parsedLimit) ? 20 : Math.min(100, Math.max(1, parsedLimit));
   const lastPage = Math.max(1, Math.ceil(list.length / limit));
   const page = Math.min(lastPage, Math.max(1, Number.parseInt(query.page, 10) || 1));
+
   return { items: list.slice((page - 1) * limit, page * limit), page, limit, total: list.length };
 }
 

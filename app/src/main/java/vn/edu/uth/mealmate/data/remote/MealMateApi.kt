@@ -143,6 +143,9 @@ interface MealMateApi {
     @PUT("me/preferences")
     suspend fun updatePreferences(@Body body: PreferencesDto): PreferencesDto
 
+    @GET("me/notifications")
+    suspend fun myNotifications(): ListResponse<AdminNotificationDto>
+
     @GET("me/pantry")
     suspend fun pantry(): ListResponse<PantryItemDto>
 
@@ -210,8 +213,12 @@ interface MealMateApi {
         @Query("q") query: String? = null,
         @Query("slot") slot: String? = null,
         @Query("status") status: String? = null,
+
+        @Query("limit") limit: Int = 200,
+
         @Query("limit") limit: Int = 20,
         @Query("page") page: Int = 1,
+
     ): ListResponse<AdminRecipeDto>
 
     @POST("admin/recipes")
@@ -236,8 +243,12 @@ interface MealMateApi {
     suspend fun adminIngredients(
         @Query("q") query: String? = null,
         @Query("group") group: String? = null,
+
+        @Query("limit") limit: Int = 200,
+
         @Query("limit") limit: Int = 20,
         @Query("page") page: Int = 1,
+
     ): ListResponse<AdminIngredientDto>
 
     @POST("admin/ingredients")

@@ -36,10 +36,20 @@ router.get('/preferences', (req, res) => {
 
 router.put('/preferences', (req, res) => {
   const current = store.getPreferences(req.user.id);
+  const maxServings = store.getSettings()?.maxServings ?? 10;
   const { servings, goal, weeklyBudget, tastes, avoid } = req.body ?? {};
+
+  if (servings !== undefined && (!Number.isInteger(servings) || servings < 1 || servings > maxServings)) {
+    throw new HttpError(400, `Số người phải từ 1 đến ${maxServings}`);
+  }
+  if (weeklyBudget !== undefined) requirePositiveNumber(weeklyBudget, 'weeklyBudget');
+  if (tastes !== undefined && !Array.isArray(tastes)) throw new HttpError(400, 'tastes phải là mảng');
+  if (avoid !== undefined && !Array.isArray(avoid)) throw new HttpError(400, 'avoid phải là mảng');
+
   const { maxServings } = store.getSettings();
   if (servings !== undefined) requireNumberInRange(servings, 'Số người', 1, maxServings, { integer: true });
   if (weeklyBudget !== undefined) requireNumberInRange(weeklyBudget, 'Ngân sách tuần', 1, 1_000_000_000, { integer: true });
+
 
   const next = {
     ...current,
@@ -51,6 +61,12 @@ router.put('/preferences', (req, res) => {
   };
   store.setPreferences(req.user.id, next);
   res.json(next);
+});
+
+// --- Thông báo từ hệ thống (S13) ---
+router.get('/notifications', (_req, res) => {
+  const items = store.listNotifications();
+  res.json({ items, total: items.length });
 });
 
 // --- Tủ bếp ---
@@ -93,7 +109,16 @@ router.patch('/pantry/:id', (req, res) => {
   const items = store.getPantry(req.user.id);
   const item = items.find((i) => i.id === req.params.id);
   if (!item) throw new HttpError(404, 'Không tìm thấy nguyên liệu trong tủ');
+
+  if (req.body?.amount !== undefined) requirePositiveNumber(req.body.amount, 'amount');
+  Object.assign(item, {
+    ...(req.body?.name !== undefined && { name: String(req.body.name).trim() }),
+    ...(req.body?.amount !== undefined && { amount: req.body.amount }),
+    ...(req.body?.unit !== undefined && { unit: String(req.body.unit).trim() }),
+  });
+
   Object.assign(item, pantryInput(req.body ?? {}, { partial: true }));
+
   store.setPantry(req.user.id, items);
   res.json(item);
 });

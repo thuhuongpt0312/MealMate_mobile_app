@@ -149,8 +149,8 @@ describe('admin', () => {
     const overview = await call('GET', '/admin/dashboard/overview', { token: admin });
     assert.equal(overview.body.users.total, 1);
     assert.equal(overview.body.mealPlans.total, 1);
-    assert.equal(overview.body.recipes.byStatus.published, 50);
-    assert.equal(overview.body.recipes.byStatus.draft, 2);
+    assert.equal(overview.body.recipes.byStatus.published, 67);
+    assert.equal(overview.body.recipes.byStatus.draft ?? 0, 0);
   });
 
   it('khóa người dùng thì không đăng nhập được, không tự khóa mình', async () => {
@@ -209,13 +209,21 @@ describe('admin', () => {
     assert.equal(settings.body.defaultWeeklyBudget, 850_000);
     assert.equal(settings.body.aiProvider, 'gemini');
 
-    // Gửi thông báo hệ thống
+    // Gửi thông báo hệ thống & kiểm tra người dùng đọc được thông báo
     assert.equal((await call('POST', '/admin/notifications', { token: admin, body: {} })).status, 400);
     const notif = await call('POST', '/admin/notifications', {
       token: admin,
       body: { title: 'Thông báo thử nghiệm', body: 'Kiểm tra hệ thống thông báo Admin' },
     });
     assert.equal(notif.status, 201);
+    const userNotifs = await call('GET', '/me/notifications', { token: userToken });
+    assert.equal(userNotifs.status, 200);
+    assert.ok(userNotifs.body.items.some((n) => n.title === 'Thông báo thử nghiệm'));
+
+    // Kiểm tra chế độ bảo trì chặn tạo thực đơn mới
+    await call('PUT', '/admin/settings', { token: admin, body: { maintenanceMode: true } });
+    assert.equal((await call('POST', '/meal-plans', { token: userToken, body: {} })).status, 503);
+    await call('PUT', '/admin/settings', { token: admin, body: { maintenanceMode: false } });
 
     // Báo cáo chi phí & xuất CSV
     const costReport = await call('GET', '/admin/reports/cost?period=month', { token: admin });

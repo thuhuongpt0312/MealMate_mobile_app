@@ -20,6 +20,28 @@ function preferenceSorter(goal = '') {
  * - Ưu tiên món theo mục tiêu (`goal`), xoay vòng bằng `offset` để mỗi lần tạo ra bộ món khác.
  * - Có `budget` thì đổi món đắt nhất sang món rẻ hơn cùng bữa cho tới khi vừa ngân sách (hoặc không thể rẻ hơn).
  */
+const AVOID_SYNONYMS = {
+  'hải sản': ['hải sản', 'tôm', 'cá ', ' cá', 'chả cá', 'mực', 'cua', 'nghêu', 'ốc', 'bạch tuộc', 'hàu'],
+  'thịt bò': ['thịt bò', 'thăn bò', 'nạm bò', 'bò bằm', 'bò tái', 'bò viên', 'bún bò', 'phở bò', 'bò kho', 'bò lúc lắc', 'bò xào'],
+  'thịt heo': ['thịt heo', 'heo', 'lợn', 'sườn non', 'sườn nướng', 'ba rọi', 'thịt bằm', 'chả lụa', 'thịt kho', 'thịt luộc'],
+  'đậu phộng': ['đậu phộng', 'lạc'],
+  'sữa': ['sữa', 'phô mai', 'bơ lạt'],
+  'đồ cay': ['đồ cay', 'cay', 'ớt', 'sa tế', 'kim chi'],
+};
+
+function expandAvoidWords(avoid) {
+  const expanded = new Set();
+  for (const raw of avoid) {
+    const w = String(raw).trim().toLowerCase();
+    if (!w) continue;
+    expanded.add(w);
+    for (const syn of AVOID_SYNONYMS[w] ?? []) {
+      expanded.add(syn);
+    }
+  }
+  return [...expanded];
+}
+
 export function generateWeeklyPlan({
   recipes,
   servings,
@@ -31,7 +53,7 @@ export function generateWeeklyPlan({
   budget = null,
   recentIds = [],
 }) {
-  const avoidWords = avoid.map((a) => a.trim().toLowerCase()).filter(Boolean);
+  const avoidWords = expandAvoidWords(avoid);
   const allowed = recipes.filter((r) => r.status === 'published' && !containsAvoided(r, avoidWords));
   const sorter = preferenceSorter(goal);
   const recent = new Set(recentIds);

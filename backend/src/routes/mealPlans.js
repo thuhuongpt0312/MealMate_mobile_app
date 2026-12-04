@@ -46,6 +46,21 @@ export function planRecipe(plan, id) {
 
 // S05 → S06 → S07 · Tạo thực đơn và danh sách mua sắm đi kèm
 router.post('/', (req, res) => {
+
+  const sysSettings = store.getSettings();
+  if (sysSettings?.maintenanceMode) {
+    throw new HttpError(503, 'Hệ thống đang tạm bảo trì tính năng tạo thực đơn, vui lòng thử lại sau');
+  }
+  const maxServings = sysSettings?.maxServings ?? 10;
+  const prefs = store.getPreferences(req.user.id);
+  const servings = req.body?.servings ?? prefs.servings;
+  if (!Number.isInteger(servings) || servings < 1 || servings > maxServings) {
+    throw new HttpError(400, `Số người phải từ 1 đến ${maxServings}`);
+  }
+  const days = req.body?.days ?? DAYS_PER_PLAN;
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS_PER_PLAN) {
+    throw new HttpError(400, `Số ngày phải từ 1 đến ${MAX_DAYS_PER_PLAN}`);
+
   const body = req.body ?? {};
   const settings = store.getSettings();
 
@@ -55,6 +70,7 @@ router.post('/', (req, res) => {
     requestId = requireText(body.requestId, 'requestId', { max: 64 });
     const existing = store.findMealPlanByRequestId(req.user.id, requestId);
     if (existing) return res.status(200).json(publicPlan(existing));
+
   }
   if (settings.maintenanceMode) {
     throw new HttpError(503, 'Hệ thống đang bảo trì, tạm ngưng tạo thực đơn mới. Vui lòng quay lại sau.', undefined, ERROR_CODES.MAINTENANCE);
@@ -99,8 +115,14 @@ router.post('/', (req, res) => {
     createdAt: new Date().toISOString(),
   });
 
+
+  const meals = plan.days.flatMap((d) => d.meals).map((id) => store.findRecipe(id));
+  const pantryForCalc = sysSettings?.autoDeduplicate !== false ? store.getPantry(req.user.id) : [];
+  const items = buildShoppingList(meals, servings, pantryForCalc).map((i) => ({ id: newId(), ...i }));
+
   const items = buildShoppingList(meals, servings, store.getPantry(req.user.id), { deductPantry: settings.autoDeduplicate !== false })
     .map((i) => ({ id: newId(), ...i }));
+
   store.setShoppingList(plan.id, items);
 
   res.status(201).json(publicPlan(plan));

@@ -35,6 +35,23 @@ function createState() {
   };
 }
 
+function mergeById(persisted, seeded) {
+  if (!Array.isArray(persisted) || !persisted.length) return seeded;
+  const seen = new Set(persisted.map((x) => x.id));
+  const merged = persisted.map((item) => {
+    const seedMatch = seeded.find((s) => s.id === item.id);
+    // Đồng bộ trạng thái published cho các món gốc của kho mẫu nếu trước đây còn để nháp
+    if (seedMatch && item.status === 'draft' && seedMatch.status === 'published') {
+      return { ...item, status: 'published' };
+    }
+    return item;
+  });
+  for (const s of seeded) {
+    if (!seen.has(s.id)) merged.push(s);
+  }
+  return merged;
+}
+
 function loadPersistedState() {
   if (IS_TEST || !existsSync(DB_PATH)) return createState();
   let raw;
@@ -54,8 +71,8 @@ function loadPersistedState() {
       sessions: new Map(Array.isArray(raw.sessions) ? raw.sessions : []),
       preferences: new Map(Array.isArray(raw.preferences) ? raw.preferences : []),
       pantry: new Map(Array.isArray(raw.pantry) ? raw.pantry : []),
-      recipes: Array.isArray(raw.recipes) && raw.recipes.length ? raw.recipes : fresh.recipes,
-      ingredients: Array.isArray(raw.ingredients) && raw.ingredients.length ? raw.ingredients : fresh.ingredients,
+      recipes: mergeById(raw.recipes, fresh.recipes),
+      ingredients: mergeById(raw.ingredients, fresh.ingredients),
       mealPlans: Array.isArray(raw.mealPlans) ? raw.mealPlans : [],
       shoppingLists: new Map(Array.isArray(raw.shoppingLists) ? raw.shoppingLists : []),
       settings: raw.settings ? { ...fresh.settings, ...raw.settings } : fresh.settings,
