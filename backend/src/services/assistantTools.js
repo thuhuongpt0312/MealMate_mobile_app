@@ -257,10 +257,11 @@ export const TOOLS = [
       servings: int('Số suất (đếm cả trẻ nhỏ là 1 suất)'),
       healthConditions: healthParam,
       avoid: arr(str('Món/nguyên liệu cần tránh thêm'), 'Món cần tránh (bỏ trống = theo tùy chọn)'),
+      budget: int('Ngân sách cho cả bữa, đồng (vd 100000). Chỉ điền khi người dùng nói rõ'),
     }, ['slot']),
     label: (a) => `Gợi ý ${slotName(a.slot)}${a.servings ? ` cho ${a.servings} người` : ''}`,
     run: async (args, ctx) => {
-      const body = { slot: args.slot, date: args.date, servings: args.servings, healthConditions: args.healthConditions, avoid: args.avoid, limit: 3 };
+      const body = { slot: args.slot, date: args.date, servings: args.servings, healthConditions: args.healthConditions, avoid: args.avoid, budget: args.budget, limit: 3 };
       const s = await ctx.api('POST', '/me/meal-suggestions', Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
       if (!s.items.length) throw new ToolError('Không có món nào trong kho hợp với các điều kiện này.');
       const when = `${slotName(s.slot)} ${weekdayOf(s.date).toLowerCase()} ${ddmm(s.date)}`;
@@ -270,9 +271,12 @@ export const TOOLS = [
         title: `Gợi ý ${when} · ${s.servings} người`,
         advice: s.advice,
         disclaimer: s.disclaimer,
+        note: s.hasBasicSeasonings ? 'chưa tính gạo, gia vị có sẵn' : undefined,
         options: s.items.map((o) => ({
+          label: o.label,
+          warnings: o.warnings,
           recipes: o.recipes,
-          cost: o.cost,
+          purchaseCost: o.purchaseCost,
           kcal: o.kcal,
           protein: o.protein,
           minutes: o.minutes,
@@ -287,7 +291,11 @@ export const TOOLS = [
       return {
         shownToUserAsCardWithButtons: true,
         date: s.date, slot: s.slot, servings: s.servings, healthConditions: s.healthConditions,
-        options: s.items.map((o) => ({ dishes: o.dishes, names: o.recipes.map((r) => r.name), costForAll: o.cost, kcalPerPerson: o.kcal, proteinPerPerson: o.protein, minutes: o.minutes })),
+        ...(s.budget && { budget: s.budget }),
+        options: s.items.map((o) => ({
+          label: o.label, dishes: o.dishes, names: o.recipes.map((r) => r.name), purchaseCost: o.purchaseCost,
+          warnings: o.warnings.map((w) => w.text), kcalPerPerson: o.kcal, proteinPerPerson: o.protein, minutes: o.minutes,
+        })),
         advice: s.advice.map((a) => `${a.label}: ${a.advice}`),
       };
     },

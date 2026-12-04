@@ -32,19 +32,17 @@ function comboName(recipes) {
 
 const buyText = (items) => items.map((b) => `${b.name.replace(/\s*\(.*\)$/, '')} ${formatQuantity(b.amount, b.unit)}`).join(', ');
 
-function expiryText(daysLeft) {
-  if (daysLeft === null || daysLeft === undefined) return '';
-  if (daysLeft < 0) return 'đã quá hạn';
-  if (daysLeft === 0) return 'hết hạn hôm nay';
-  if (daysLeft === 1) return 'hết hạn mai';
-  return `còn ${daysLeft} ngày`;
+/** Tối đa 3 dòng cảnh báo: cam = cần để ý, xanh = điểm cộng, xám = thông tin. */
+function suggestionWarnings(warnings = []) {
+  return warnings.length > 0 && h('ul.sug-warnings', warnings.slice(0, 3).map((w) =>
+    h('li', { class: w.type }, icon(w.type === 'good' ? 'check' : 'info', 14), h('span', w.text))));
 }
 
 export default function render(container) {
   const now = new Date();
   const state = {
     loading: true, user: session.user, prefs: null, plan: null, todayPlan: null, shopping: null, spent7: 0, error: null,
-    slot: null, suggestions: null, suggestError: null,
+    slot: null, suggestions: null, suggestError: null, hasBasicSeasonings: true,
   };
 
   /** Mở danh sách mâm gợi ý (từ đồ trong tủ) và chọn 1 chạm. */
@@ -67,18 +65,17 @@ export default function render(container) {
             if (err.status !== 401) toast(err.message, 'error');
           }
         }));
-        const soon = option.fromPantry.filter((f) => f.daysLeft !== null && f.daysLeft <= 2);
         return h('article.card.option-card', { class: option.ready ? 'ready' : '' },
           h('div.row.top', { style: { gap: '12px' } },
             mealImage(main, 'thumb'),
             h('div', { style: { flex: 1, minWidth: 0 } },
+              option.label && h('span.sug-label', option.label),
               h('div.option-name', comboName(option.recipes)),
-              h('div.muted.small', `${option.minutes} phút · ${option.kcal} kcal/người · ~${formatVnd(option.cost)} cho ${servings} người`))),
-          option.ready
-            ? h('div.option-status.ready', icon('check', 16), 'Đủ đồ trong tủ, nấu được ngay')
-            : h('div.option-status.buy', icon('bag', 16), h('span', `Mua thêm: ${buyText(option.toBuy)} · `, h('strong', `~${formatVnd(option.purchaseCost)}`))),
-          option.fromPantry.length > 0 && h('div.small.muted', 'Dùng từ tủ: ',
-            option.fromPantry.map((f, i) => [i > 0 && ', ', f.name, soon.includes(f) && h('span.orange', ` (${expiryText(f.daysLeft)})`)])),
+              h('div.sug-money', h('strong', formatVnd(option.purchaseCost)), ' tiền đi chợ',
+                state.hasBasicSeasonings && h('span.muted.small', ' · chưa tính gạo, gia vị có sẵn')),
+              h('div.muted.small', `${option.minutes} phút · ${option.kcal} kcal/người`))),
+          suggestionWarnings(option.warnings),
+          option.toBuy.length > 0 && h('div.small.muted', `Cần mua: ${buyText(option.toBuy)}`),
           h('div.row.wrap', { style: { gap: '8px' } },
             chooseBtn,
             h('a.btn.ghost.sm', { href: `#/meal/${encodeURIComponent(main.id)}?servings=${servings}`, onclick: close }, 'Xem cách nấu')));
@@ -86,7 +83,7 @@ export default function render(container) {
       return h('div.stack',
         h('div',
           h('h3.modal-title', `Gợi ý ${MEAL_SLOTS[state.slot].toLowerCase()} từ tủ bếp`),
-          h('p.muted.small', `Cho ${servings} người · ưu tiên đồ sắp hết hạn, cần mua ít nhất`)),
+          h('p.muted.small', `Cho ${servings} người · chọn 1 trong ${state.suggestions.length} cách nấu`)),
         state.suggestions.map(optionCard),
         h('div.modal-actions', h('button.btn.ghost', { type: 'button', onclick: close }, 'Đóng')));
     }, { wide: true });
@@ -212,7 +209,9 @@ export default function render(container) {
 
   async function loadSuggestions() {
     try {
-      state.suggestions = (await me.suggestMeals({ slot: state.slot, servings: state.prefs?.servings ?? 2, limit: 3 })).items;
+      const res = await me.suggestMeals({ slot: state.slot, servings: state.prefs?.servings ?? 2, limit: 3 });
+      state.suggestions = res.items;
+      state.hasBasicSeasonings = res.hasBasicSeasonings !== false;
     } catch (err) {
       state.suggestions = null;
       if (err.status !== 401) state.suggestError = err.message;

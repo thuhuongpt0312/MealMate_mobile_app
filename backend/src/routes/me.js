@@ -98,7 +98,9 @@ function recentDishIds(userId, date, days = 3) {
 }
 
 /**
- * Gợi ý 1 bữa ăn (chưa lưu gì): { slot, servings?, date?, healthConditions?, avoid?, limit?, preferPantry? }.
+ * Gợi ý 1 bữa ăn (chưa lưu gì): { slot, servings?, date?, healthConditions?, avoid?, limit?, preferPantry?, budget? }.
+ * Trả tối đa 3 phương án khác nhau, mỗi cái có `label` (Rẻ nhất / Cân bằng nhất / Ít phải mua nhất) và `warnings`
+ * (do code tính; `budget` = ngân sách cả bữa, đồng). Tiền để hiển thị là `purchaseCost` (tiền đi chợ thật).
  * Mặc định ưu tiên mâm nấu được ngay bằng đồ trong tủ (`ready`), rồi tới mâm thiếu ít đồ nhất; mỗi mâm kèm
  * `toBuy` (cần mua thêm, đã làm tròn theo quy cách bán) và `fromPantry` (lấy từ tủ, kèm số ngày còn hạn).
  * Chấm điểm giống bộ lên thực đơn (dinh dưỡng, giá, khẩu vị), tránh món vừa ăn 3 ngày gần đây;
@@ -125,15 +127,21 @@ router.post('/meal-suggestions', (req, res) => {
 
   const params = plannerParams(req.user.id, overrides);
   const index = catalogIndex(params.ingredients);
-  const options = suggestMeals(params, { slot: body.slot, limit, preferPantry });
+  const budget = body.budget ?? null;
+  if (budget !== null) requireNumberInRange(budget, 'Ngân sách bữa', 1, 1_000_000_000, { integer: true });
+  const options = suggestMeals(params, { slot: body.slot, limit, preferPantry, budget });
   res.json({
     slot: body.slot,
     date,
     servings,
+    budget,
+    hasBasicSeasonings: params.hasBasicSeasonings,
     healthConditions: conditions,
     advice: healthAdvice(conditions),
     ...(conditions.length && { disclaimer: HEALTH_DISCLAIMER }),
-    items: options.map(({ combo, purchaseCost, toBuy, fromPantry }) => ({
+    items: options.map(({ combo, label, warnings, purchaseCost, toBuy, fromPantry }) => ({
+      label,
+      warnings,
       dishes: combo.ids,
       recipes: combo.ids.map((id) => {
         const r = publicRecipe(store.findRecipe(id), index);
