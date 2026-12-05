@@ -741,34 +741,35 @@ function rescuedItems(ctx, sim) {
   return out;
 }
 
-/** Cảnh báo / ghi chú cho 1 phương án, do code tính từ số liệu thật (không nhờ model nhận xét). */
+/** Cảnh báo / ghi chú cho 1 phương án, do code tính từ số liệu thật (không nhờ model nhận xét). Thứ tự: warn → good → info. */
 function suggestionWarnings(ctx, slot, m, budget) {
   const { combo } = m;
-  const out = [];
-  const warn = (text) => out.push({ type: 'warn', text });
-  if (budget && m.purchaseCost > budget) warn(`Vượt ngân sách ${fmt(m.purchaseCost - budget)}`);
+  const warn = [];
+  const good = [];
+  const info = [];
+  if (budget && m.purchaseCost > budget) warn.push({ type: 'warn', text: `Vượt ngân sách ${fmt(m.purchaseCost - budget)}` });
   if (m.unverified) {
-    warn('Chưa đủ dữ liệu dinh dưỡng');
+    warn.push({ type: 'warn', text: 'Chưa đủ dữ liệu dinh dưỡng' });
   } else {
     const kcalTarget = ctx.targets.kcal * SLOT_SHARE[slot];
     const proteinTarget = ctx.targets.protein * SLOT_SHARE[slot];
-    if (combo.kcal < kcalTarget * 0.85) warn(`Hơi ít năng lượng: ${Math.round(combo.kcal)} kcal/người (nên ~${Math.round(kcalTarget / 10) * 10})`);
-    if (combo.protein < proteinTarget * 0.8) warn(`Hơi ít đạm: ${Math.round(combo.protein)} g/người`);
-    if (MAIN_SLOTS.has(slot) && combo.veg < VEG_TARGET * 0.6) warn('Ít rau');
+    if (combo.kcal < kcalTarget * 0.85) warn.push({ type: 'warn', text: `Hơi ít năng lượng: ${Math.round(combo.kcal)} kcal/người (nên ~${Math.round(kcalTarget / 10) * 10})` });
+    if (combo.protein < proteinTarget * 0.8) warn.push({ type: 'warn', text: `Hơi ít đạm: ${Math.round(combo.protein)} g/người` });
+    if (MAIN_SLOTS.has(slot) && combo.veg < VEG_TARGET * 0.6) warn.push({ type: 'warn', text: 'Ít rau' });
   }
-  if (ctx.maxMinutes && combo.minutes > ctx.maxMinutes) warn(`Nấu ${combo.minutes} phút, quá thời gian bạn đặt`);
-  if (m.buyCount) out.push({ type: 'info', text: `Cần mua ${m.buyCount} thứ` });
-  else out.push({ type: 'good', text: 'Đủ đồ trong tủ, nấu được ngay' });
-  for (const r of m.rescued) out.push({ type: 'good', text: `${r.full ? 'Dùng hết' : 'Dùng bớt'} ${r.name} sắp hỏng` });
-  if (ctx.recent.has(combo.varietyIds[0])) out.push({ type: 'info', text: 'Đã ăn gần đây' });
-  return out;
+  if (ctx.maxMinutes && combo.minutes > ctx.maxMinutes) warn.push({ type: 'warn', text: `Nấu ${combo.minutes} phút, quá thời gian bạn đặt` });
+  if (!m.buyCount) good.push({ type: 'good', text: 'Đủ đồ trong tủ, nấu được ngay' });
+  for (const r of m.rescued) good.push({ type: 'good', text: `${r.full ? 'Dùng hết' : 'Dùng bớt'} ${r.name} sắp hỏng` });
+  if (m.buyCount) info.push({ type: 'info', text: `Cần mua ${m.buyCount} thứ` });
+  if (ctx.recent.has(combo.varietyIds[0])) info.push({ type: 'info', text: 'Đã ăn gần đây' });
+  return [...warn, ...good, ...info];
 }
 
 /** Nhãn của các phương án và cách xếp hạng (số nhỏ hơn = tốt hơn); `inBudget` luôn được ưu tiên trừ "Rẻ nhất". */
 const SUGGEST_LABELS = [
   { label: 'Rẻ nhất', key: (m) => [m.purchaseCost, m.score] },
   { label: 'Cân bằng nhất', key: (m) => [m.overBudget, m.unverified, m.balance, m.score] },
-  { label: 'Ít phải mua nhất', key: (m) => [m.overBudget, m.pantryScore] },
+  { label: 'Ít phải mua nhất', key: (m) => [m.overBudget, m.buyCount, -m.rescuePts, -m.pantryUsedValue, m.score] },
 ];
 
 const compareKeys = (a, b) => {
@@ -791,14 +792,16 @@ export function suggestMeals(params, { slot, limit = 3, preferPantry = true, bud
     const e = evaluate(ctx, grid);
     const sim = simulate(ctx, grid, { collect: true });
     const buyCount = sim.purchases.size;
+    const rescuePts = rescueBonus(ctx, sim);
     // Phải ra chợ là tốn thêm 1 chuyến; mỗi thứ phải mua thêm cũng là phiền; đồ sắp hỏng thì nên nấu trước
-    const pantryScore = e.score + (buyCount ? 25 : 0) + 6 * buyCount - ctx.W.frugal * 2 * e.sim.pantryUsedValue / 1000 - rescueBonus(ctx, sim);
+    const pantryScore = e.score + (buyCount ? 25 : 0) + 6 * buyCount - ctx.W.frugal * 2 * e.sim.pantryUsedValue / 1000 - rescuePts;
     const purchaseCost = Math.round(sim.purchaseCost);
     const balance = Math.abs(combo.kcal - kcalTarget) / kcalTarget
       + Math.max(0, proteinTarget - combo.protein) / proteinTarget
       + (vegSlot ? Math.max(0, VEG_TARGET - combo.veg) / VEG_TARGET : 0);
     return {
       combo, score: e.score, pantryScore, purchaseCost, buyCount, balance,
+      rescuePts, pantryUsedValue: e.sim.pantryUsedValue,
       overBudget: Boolean(budget) && purchaseCost > budget,
       unverified: hasUnverified(combo.dishes),
       rescued: rescuedItems(ctx, sim),
@@ -819,9 +822,14 @@ export function suggestMeals(params, { slot, limit = 3, preferPantry = true, bud
     takenMains.add(next.combo.varietyIds[0]);
     picked.push({ ...next, label });
   }
-  picked.sort((a, b) => a.rank - b.rank);
+  const cheapest = picked.find((m) => m.label === 'Rẻ nhất');
+  const rest = picked.filter((m) => m.label !== 'Rẻ nhất').sort((a, b) => a.rank - b.rank);
+  const chosen = (limit < picked.length && cheapest
+    ? [cheapest, ...rest.slice(0, Math.max(0, limit - 1))]
+    : picked.slice(0, limit)
+  ).sort((a, b) => a.rank - b.rank);
 
-  return picked.slice(0, limit).map((m) => {
+  return chosen.map((m) => {
     grid[0][0] = m.combo;
     const sim = simulate(ctx, grid, { collect: true });
     const toBuy = shoppingItemsFrom(ctx, sim).map(({ ingredientId, name, amount, unit, group, cost, needed }) => ({
@@ -841,6 +849,252 @@ export function suggestMeals(params, { slot, limit = 3, preferPantry = true, bud
       warnings: suggestionWarnings(ctx, slot, m, budget),
     };
   });
+}
+
+/** Đề xuất 2–3 phương án thực đơn nhiều ngày (chưa lưu vào DB) để người dùng xem chi phí, cảnh báo và chọn áp dụng. */
+export function proposePlans(params) {
+  const hasPantry = Array.isArray(params.pantry) && params.pantry.length > 0;
+  const variants = [
+    { label: 'Tiết kiệm nhất', weights: { frugal: 2.5, repeat: 4, sameDay: 25, consecutive: 8, taste: 0, jitter: 0.5 } },
+    { label: 'Cân bằng nhất', weights: {} },
+    hasPantry
+      ? { label: 'Ít phải mua nhất', weights: { frugal: 1.4, waste: 4, repeat: 12, consecutive: 15, sameDay: 35, taste: 0, jitter: 0.5 } }
+      : { label: 'Đủ chất, ít lặp', weights: { frugal: 0.05, repeat: 55, consecutive: 50, sameDay: 80, taste: 8, jitter: 1.5 } },
+  ];
+
+  const options = [];
+  const seen = new Set();
+  for (const variant of variants) {
+    const ctx = createContext({ ...params, weights: { ...(params.weights ?? {}), ...variant.weights } });
+    if (!ctx.slots.length) {
+      return { error: 'Không còn món phù hợp với danh sách món cần tránh và các bữa đã chọn' };
+    }
+    const result = optimize(ctx, { iterations: 350 });
+    const sim = simulate(ctx, result.grid, { collect: true });
+    const totalCost = Math.round(sim.purchaseCost);
+    const netCost = Math.round(sim.purchaseCost - sim.carryValue);
+
+    const days = ctx.dates.map((date, d) => {
+      const slots = ctx.slots.map((slot, s) => ({ slot, dishes: result.grid[d][s]?.ids ?? [] })).filter((x) => x.dishes.length);
+      return { date, meals: [...new Set(slots.flatMap((x) => x.dishes))], slots };
+    });
+    const sig = `${totalCost}|${days.map((d) => d.slots.map((s) => s.dishes.join(',')).join(';')).join('/')}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+
+    const shoppingItems = shoppingItemsFrom(ctx, sim);
+    const nutrition = nutritionSummary(ctx, result.grid);
+    const repeats = countRepeats(result.grid);
+    const planWarnings = [];
+    if (params.budget && totalCost > params.budget) {
+      planWarnings.push({ code: 'OVER_BUDGET', message: `Vượt ngân sách ${fmt(totalCost - params.budget)}.` });
+    }
+    if (repeats > 0) {
+      planWarnings.push({ code: 'REPEATED_DISHES', message: `Có ${repeats} lần lặp món để tiết kiệm hoặc do kho món phù hợp còn ít.` });
+    }
+    for (const slot of ctx.missingSlots) {
+      planWarnings.push({ code: 'MISSING_SLOT', slot, message: `Không có món nào cho bữa ${SLOT_LABEL[slot]} sau khi lọc món cần tránh – bữa này để trống.` });
+    }
+
+    const warn = [];
+    const good = [];
+    const info = [];
+    if (params.budget && totalCost > params.budget) warn.push({ type: 'warn', text: `Vượt ngân sách ${fmt(totalCost - params.budget)}` });
+    if (nutrition.average.kcal < nutrition.target.kcal * 0.85) {
+      warn.push({ type: 'warn', text: `Hơi ít năng lượng: ${nutrition.average.kcal} kcal/người/ngày (nên ~${nutrition.target.kcal})` });
+    }
+    if (nutrition.average.protein < nutrition.target.protein * 0.8) {
+      warn.push({ type: 'warn', text: `Hơi ít đạm: ${nutrition.average.protein} g/người/ngày` });
+    }
+    if (params.budget && totalCost <= params.budget) good.push({ type: 'good', text: `Trong ngân sách (còn dư ${fmt(params.budget - totalCost)})` });
+    if (sim.pantryUsedValue >= 1000) good.push({ type: 'good', text: `Tận dụng ${fmt(Math.round(sim.pantryUsedValue))} đồ trong tủ` });
+    if (repeats > 0) info.push({ type: 'info', text: `Lặp món ${repeats} lần để tiết kiệm` });
+    info.push({ type: 'info', text: `Đi chợ ${ctx.trips.length} lần · ${shoppingItems.length} món cần mua` });
+
+    const allDishNames = [];
+    const seenNames = new Set();
+    for (const row of result.grid) {
+      for (const combo of row) {
+        if (!combo) continue;
+        for (const d of combo.dishes) {
+          if (d.role === 'RICE' || seenNames.has(d.name)) continue;
+          seenNames.add(d.name);
+          allDishNames.push(d.name);
+        }
+      }
+    }
+
+    const carryover = sim.leftovers
+      .filter((l) => !l.spoils && !l.fromPantry)
+      .map((l) => ({ ingredientId: l.ing.id, name: l.ing.name, amount: round(l.qty, 0.01), unit: l.ing.unit, value: Math.round(l.qty * l.ing.unitPrice) }));
+
+    options.push({
+      label: variant.label,
+      allDishNames,
+      sampleDishes: allDishNames.slice(0, 4),
+      warnings: [...warn, ...good, ...info],
+      plan: {
+        startDate: ctx.dates[0],
+        endDate: ctx.dates[ctx.dates.length - 1],
+        days,
+        mealSlots: ctx.slots,
+        totalCost,
+        netCost,
+        carryoverValue: Math.round(sim.carryValue),
+        mealValue: Math.round(sim.mealValue),
+        pantryUsedValue: Math.round(sim.pantryUsedValue),
+        wasteValue: Math.round(sim.waste),
+        carryover,
+        trips: ctx.trips.map((t) => ctx.dates[t]),
+        nutrition,
+        warnings: planWarnings,
+        ...(ctx.missingSlots.length && { missingSlots: ctx.missingSlots }),
+      },
+      shoppingItems,
+    });
+  }
+  const usedSamples = new Set();
+  for (const opt of options) {
+    const fresh = opt.allDishNames.filter((n) => !usedSamples.has(n));
+    const fallback = opt.allDishNames.filter((n) => usedSamples.has(n));
+    opt.sampleDishes = [...fresh, ...fallback].slice(0, 4);
+    for (const n of opt.sampleDishes) usedSamples.add(n);
+    delete opt.allDishNames;
+  }
+  return { options, budget: params.budget ?? null };
+}
+
+/**
+ * Tính toán THẬT (giá đi chợ, trừ tủ bếp, trừ gia vị, dinh dưỡng, lọc sức khỏe) cho thực đơn do AI soạn.
+ * Không dùng optimize() — giữ nguyên lịch ăn `daySchedule` (`[{ slot, dishes: [id...] }]`) mà AI đề xuất.
+ */
+export function evaluateCustomSchedule(params, customRecipes, daySchedule) {
+  const index = catalogIndex(params.ingredients);
+  const conditions = normalizeConditions(params.healthConditions ?? []);
+  const compiledMap = new Map();
+  const healthIssues = [];
+  for (const r of customRecipes) {
+    const c = compileRecipe(r, index);
+    compiledMap.set(r.id, c);
+    if (conditions.length) {
+      const check = healthCheck(c, conditions);
+      if (!check.ok) {
+        healthIssues.push({
+          recipeId: r.id,
+          name: r.name,
+          issues: check.issues.map((i) => `${i.label}: ${i.reason}`),
+        });
+      }
+    }
+  }
+  if (healthIssues.length) return { healthIssues };
+
+  const usedSlots = SLOT_ORDER.filter((s) => daySchedule.some((d) => d.slots.some((x) => x.slot === s && x.dishes.length)));
+  const ctx = createContext({
+    ...params,
+    recipes: [],
+    days: daySchedule.length,
+    mealSlots: usedSlots.length ? usedSlots : params.mealSlots,
+  });
+  ctx.slots = usedSlots;
+  const grid = daySchedule.map((d) => usedSlots.map((slot) => {
+    const entry = d.slots.find((x) => x.slot === slot);
+    if (!entry?.dishes.length) return null;
+    const dishes = entry.dishes.map((id) => compiledMap.get(id)).filter(Boolean);
+    return dishes.length ? makeCombo(dishes) : null;
+  }));
+
+  const sim = simulate(ctx, grid, { collect: true });
+  const totalCost = Math.round(sim.purchaseCost);
+  const netCost = Math.round(sim.purchaseCost - sim.carryValue);
+  const shoppingItems = shoppingItemsFrom(ctx, sim);
+  const nutrition = nutritionSummary(ctx, grid);
+  const repeats = countRepeats(grid);
+  const days = ctx.dates.map((date, d) => {
+    const slots = usedSlots.map((slot, s) => ({ slot, dishes: grid[d][s]?.ids ?? [] })).filter((x) => x.dishes.length);
+    return { date, meals: [...new Set(slots.flatMap((x) => x.dishes))], slots };
+  });
+
+  const warn = [];
+  const good = [];
+  const info = [];
+  const unverified = hasUnverified([...compiledMap.values()]);
+  if (params.budget && totalCost > params.budget) warn.push({ type: 'warn', text: `Vượt ngân sách ${fmt(totalCost - params.budget)}` });
+  if (unverified) {
+    warn.push({ type: 'warn', text: 'Có nguyên liệu ước tính (chưa có đủ dữ liệu dinh dưỡng)' });
+  } else {
+    if (nutrition.average.kcal < nutrition.target.kcal * 0.7) {
+      warn.push({ type: 'warn', text: `Thiếu năng lượng nghiêm trọng: ${nutrition.average.kcal} kcal/người/ngày (nên ~${nutrition.target.kcal})` });
+    } else if (nutrition.average.kcal < nutrition.target.kcal * 0.85) {
+      warn.push({ type: 'warn', text: `Hơi ít năng lượng: ${nutrition.average.kcal} kcal/người/ngày (nên ~${nutrition.target.kcal})` });
+    }
+    if (nutrition.average.protein < nutrition.target.protein * 0.8) {
+      warn.push({ type: 'warn', text: `Hơi ít đạm: ${nutrition.average.protein} g/người/ngày` });
+    }
+  }
+  if (params.budget && totalCost <= params.budget) good.push({ type: 'good', text: `Trong ngân sách (còn dư ${fmt(params.budget - totalCost)})` });
+  if (sim.pantryUsedValue >= 1000) good.push({ type: 'good', text: `Tận dụng ${fmt(Math.round(sim.pantryUsedValue))} đồ trong tủ` });
+  if (repeats > 0) info.push({ type: 'info', text: `Lặp món ${repeats} lần để tiết kiệm` });
+  info.push({ type: 'info', text: `Đi chợ ${ctx.trips.length} lần · ${shoppingItems.length} món cần mua` });
+
+  const sampleDishes = [];
+  const seenNames = new Set();
+  for (const r of customRecipes) {
+    if (r.role === 'RICE' || seenNames.has(r.name)) continue;
+    seenNames.add(r.name);
+    sampleDishes.push(r.name);
+    if (sampleDishes.length >= 4) break;
+  }
+
+  const planWarnings = [];
+  if (params.budget && totalCost > params.budget) planWarnings.push({ code: 'OVER_BUDGET', message: `Vượt ngân sách ${fmt(totalCost - params.budget)}.` });
+  if (repeats > 0) planWarnings.push({ code: 'REPEATED_DISHES', message: `Có ${repeats} lần lặp món để tiết kiệm.` });
+
+  const carryover = sim.leftovers
+    .filter((l) => !l.spoils && !l.fromPantry)
+    .map((l) => ({ ingredientId: l.ing.id, name: l.ing.name, amount: round(l.qty, 0.01), unit: l.ing.unit, value: Math.round(l.qty * l.ing.unitPrice) }));
+
+  return {
+    sampleDishes,
+    warnings: [...warn, ...good, ...info],
+    plan: {
+      startDate: ctx.dates[0],
+      endDate: ctx.dates[ctx.dates.length - 1],
+      days,
+      mealSlots: usedSlots,
+      totalCost,
+      netCost,
+      carryoverValue: Math.round(sim.carryValue),
+      mealValue: Math.round(sim.mealValue),
+      pantryUsedValue: Math.round(sim.pantryUsedValue),
+      wasteValue: Math.round(sim.waste),
+      carryover,
+      trips: ctx.trips.map((t) => ctx.dates[t]),
+      nutrition,
+      warnings: planWarnings,
+    },
+    shoppingItems,
+  };
+}
+
+/** Tóm tắt các nguyên liệu giá rẻ trong danh mục (hỗ trợ lọc purine/muối cơ bản) để trợ lý soạn món mở. */
+export function cheapestIngredientsSummary(ingredients, healthConditions = [], { limit = 28 } = {}) {
+  const conds = new Set(normalizeConditions(healthConditions));
+  return ingredients
+    .filter((i) => !i.staple && i.unitPrice > 0)
+    .filter((i) => !(conds.has('GOUT') && i.purine === 'high'))
+    .filter((i) => !(conds.has('HYPERTENSION') && i.salt > 0.05))
+    .map((i) => ({
+      id: i.id,
+      name: i.name,
+      unit: i.unit,
+      buyStep: i.buyStep,
+      pricePerBuyStep: Math.round((i.buyStep || 1) * i.unitPrice),
+      kcalPerUnit: i.nutrition ? Math.round((i.nutrition.kcal / (i.nutrition.per || 1)) * 100) / 100 : null,
+      group: i.group,
+    }))
+    .sort((a, b) => a.pricePerBuyStep - b.pricePerBuyStep)
+    .slice(0, limit);
 }
 
 export { nutritionSummary, makeCombo };

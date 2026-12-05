@@ -4,8 +4,9 @@ import { newId, store } from '../data/store.js';
 import { requireAuth } from '../middleware/auth.js';
 import { DAYS_PER_PLAN, MAX_DAYS_PER_PLAN } from '../services/mealPlanner.js';
 import {
-  alternatives, chooseMeal, createPlanForUser, planRecipes, publicPlan, rebuildShopping, setCooked, swapSlot, syncBoughtToPantry,
+  alternatives, applyPlanProposal, chooseMeal, composeCustomPlanForUser, createPlanForUser, planRecipes, proposePlansForUser, publicPlan, rebuildShopping, setCooked, swapSlot, syncBoughtToPantry,
 } from '../services/planService.js';
+import { HEALTH_CONDITIONS } from '../services/health.js';
 import { ERROR_CODES, HttpError } from '../utils/http.js';
 import { isValidApiDate, today } from '../utils/time.js';
 import { isKeyOf, requireBoolean, requireFields, requireNumberInRange, requireText } from '../utils/validate.js';
@@ -77,6 +78,95 @@ router.post('/', (req, res) => {
   }
 
   const plan = createPlanForUser(req.user, { servings, days, startDate, requestId, mealSlots });
+  res.status(201).json(publicPlan(plan));
+});
+
+// Đề xuất 2–3 phương án thực đơn nhiều ngày (chưa lưu) để xem chi phí, cảnh báo rồi mới áp dụng
+router.post('/proposals', (req, res) => {
+  const body = req.body ?? {};
+  const settings = store.getSettings();
+  if (settings.maintenanceMode) {
+    throw new HttpError(503, 'Hệ thống đang bảo trì, tạm ngưng tạo thực đơn mới. Vui lòng quay lại sau.', undefined, ERROR_CODES.MAINTENANCE);
+  }
+  const prefs = store.getPreferences(req.user.id);
+  const servings = body.servings ?? Math.min(prefs.servings, settings.maxServings);
+  requireNumberInRange(servings, 'Số người', 1, settings.maxServings, { integer: true });
+  const days = body.days ?? DAYS_PER_PLAN;
+  requireNumberInRange(days, 'Số ngày', 1, MAX_DAYS_PER_PLAN, { integer: true });
+  const startDate = body.startDate ?? today();
+  if (!isValidApiDate(startDate)) throw new HttpError(400, 'startDate phải là ngày hợp lệ dạng YYYY-MM-DD');
+
+  let mealSlots;
+  if (body.mealSlots !== undefined) {
+    if (!Array.isArray(body.mealSlots) || !body.mealSlots.length || body.mealSlots.some((s) => !isKeyOf(MEAL_SLOTS, s))) {
+      throw new HttpError(400, 'mealSlots phải là mảng có ít nhất 1 bữa', { allowed: Object.keys(MEAL_SLOTS) });
+    }
+    mealSlots = [...new Set(body.mealSlots)];
+  }
+  let budget;
+  if (body.budget !== undefined) {
+    if (body.budget === null) budget = null;
+    else {
+      requireNumberInRange(body.budget, 'Ngân sách', 1, 1_000_000_000, { integer: true });
+      budget = body.budget;
+    }
+  }
+  let healthConditions;
+  if (body.healthConditions !== undefined) {
+    if (!Array.isArray(body.healthConditions) || body.healthConditions.some((k) => !isKeyOf(HEALTH_CONDITIONS, k))) {
+      throw new HttpError(400, 'healthConditions không hợp lệ', { allowed: Object.keys(HEALTH_CONDITIONS) });
+    }
+    healthConditions = body.healthConditions;
+  }
+
+  res.json(proposePlansForUser(req.user, { servings, days, startDate, mealSlots, budget, healthConditions }));
+});
+
+// Tính giá thật, dinh dưỡng thật, trừ tủ bếp & lọc bệnh cho thực đơn do AI soạn từ nguyên liệu mở
+router.post('/custom-proposals', (req, res) => {
+  const body = req.body ?? {};
+  const settings = store.getSettings();
+  if (settings.maintenanceMode) {
+    throw new HttpError(503, 'Hệ thống đang bảo trì, tạm ngưng tạo thực đơn mới. Vui lòng quay lại sau.', undefined, ERROR_CODES.MAINTENANCE);
+  }
+  const prefs = store.getPreferences(req.user.id);
+  const servings = body.servings ?? Math.min(prefs.servings, settings.maxServings);
+  requireNumberInRange(servings, 'Số người', 1, settings.maxServings, { integer: true });
+  const days = body.days ?? DAYS_PER_PLAN;
+  requireNumberInRange(days, 'Số ngày', 1, MAX_DAYS_PER_PLAN, { integer: true });
+  const startDate = body.startDate ?? today();
+  if (!isValidApiDate(startDate)) throw new HttpError(400, 'startDate phải là ngày hợp lệ dạng YYYY-MM-DD');
+  if (!Array.isArray(body.recipes) || !body.recipes.length || body.recipes.length > 30) {
+    throw new HttpError(400, 'recipes phải là mảng 1–30 món');
+  }
+  if (!Array.isArray(body.schedule) || !body.schedule.length || body.schedule.length > MAX_DAYS_PER_PLAN) {
+    throw new HttpError(400, 'schedule phải là mảng 1–7 ngày');
+  }
+  let budget;
+  if (body.budget !== undefined) {
+    if (body.budget === null) budget = null;
+    else {
+      requireNumberInRange(body.budget, 'Ngân sách', 1, 1_000_000_000, { integer: true });
+      budget = body.budget;
+    }
+  }
+  let healthConditions;
+  if (body.healthConditions !== undefined) {
+    if (!Array.isArray(body.healthConditions) || body.healthConditions.some((k) => !isKeyOf(HEALTH_CONDITIONS, k))) {
+      throw new HttpError(400, 'healthConditions không hợp lệ', { allowed: Object.keys(HEALTH_CONDITIONS) });
+    }
+    healthConditions = body.healthConditions;
+  }
+  const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 60) : undefined;
+  res.json(composeCustomPlanForUser(req.user, { label, days, servings, startDate, budget, healthConditions, recipes: body.recipes, schedule: body.schedule }));
+});
+
+router.post('/proposals/:proposalId/apply', (req, res) => {
+  const settings = store.getSettings();
+  if (settings.maintenanceMode) {
+    throw new HttpError(503, 'Hệ thống đang bảo trì, tạm ngưng tạo thực đơn mới. Vui lòng quay lại sau.', undefined, ERROR_CODES.MAINTENANCE);
+  }
+  const plan = applyPlanProposal(req.user, req.params.proposalId);
   res.status(201).json(publicPlan(plan));
 });
 

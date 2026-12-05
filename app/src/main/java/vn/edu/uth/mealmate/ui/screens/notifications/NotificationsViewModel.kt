@@ -16,6 +16,7 @@ import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
 import vn.edu.uth.mealmate.data.remote.ShoppingListDto
 import vn.edu.uth.mealmate.data.remote.UserNotificationDto
+import vn.edu.uth.mealmate.data.remote.effectiveSlots
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
 import vn.edu.uth.mealmate.data.session.SessionManager
 import vn.edu.uth.mealmate.domain.mealSlotForHour
@@ -132,10 +133,13 @@ class NotificationsViewModel(
     private fun mealItem(plan: MealPlanDto): NotificationItem? {
         val today = LocalDate.now()
         val day = plan.days.find { parseApiDate(it.date) == today } ?: return null
-        val meals = day.meals.mapNotNull { plan.recipes?.get(it) }
-        val slot = mealSlotForHour(LocalTime.now().hour).name
-        val meal = meals.find { it.slot == slot } ?: meals.firstOrNull() ?: return null
-        val slotLabel = MealSlot.entries.find { it.name == meal.slot }?.label ?: "Bữa ăn"
+        val recipes = plan.recipes.orEmpty()
+        val slots = day.effectiveSlots(recipes)
+        val currentSlot = mealSlotForHour(LocalTime.now().hour).name
+        val (slotKey, dishIds) = slots.find { it.first == currentSlot } ?: slots.firstOrNull() ?: return null
+        val dishRecipes = dishIds.mapNotNull { recipes[it] }
+        val meal = dishRecipes.firstOrNull { it.role != "RICE" } ?: dishRecipes.firstOrNull() ?: return null
+        val slotLabel = MealSlot.entries.find { it.name == slotKey }?.label ?: "Bữa ăn"
         return NotificationItem(
             id = "meal:$today:${meal.id}",
             kind = NotificationKind.MEAL,

@@ -1,6 +1,7 @@
 package vn.edu.uth.mealmate.data.remote
 
 import retrofit2.http.*
+import vn.edu.uth.mealmate.data.model.MealSlot
 
 data class LoginRequest(val email: String, val password: String)
 data class RegisterRequest(val name: String, val email: String, val password: String)
@@ -20,6 +21,8 @@ data class PreferencesDto(
      * không đụng tới: PUT chỉ ghi đè trường được gửi.
      */
     val healthConditions: List<String>? = null,
+    val healthConfirmed: Boolean? = null,
+    val mealSlots: List<String>? = null,
 )
 
 data class HealthConditionDto(
@@ -38,7 +41,7 @@ data class IngredientDto(
     val amount: Double,
     val unit: String,
     val group: String,
-    val unitPrice: Long,
+    val unitPrice: Double,
 )
 
 data class RecipeDto(
@@ -117,6 +120,22 @@ data class PlanDayDto(
     val meals: List<String>,
     val slots: List<PlanDaySlotDto>? = null,
 )
+
+/** Danh sách các bữa trong ngày kèm mã món: ưu tiên `slots` của backend mới, thực đơn cũ thì gom theo `recipe.slot`. */
+fun PlanDayDto.effectiveSlots(recipes: Map<String, RecipeDto>): List<Pair<String, List<String>>> {
+    val fromV2 = slots.orEmpty().mapNotNull { s ->
+        val slot = s.slot?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val dishes = s.dishes.orEmpty().filter { it.isNotBlank() }
+        if (dishes.isEmpty()) null else slot to dishes
+    }
+    if (fromV2.isNotEmpty()) return fromV2
+    val bySlot = LinkedHashMap<String, MutableList<String>>()
+    meals.forEach { id ->
+        val slot = recipes[id]?.slot ?: "LUNCH"
+        bySlot.getOrPut(slot) { mutableListOf() }.add(id)
+    }
+    return MealSlot.entries.mapNotNull { s -> bySlot[s.name]?.let { s.name to it } }
+}
 
 data class MealPlanDto(
     val id: String,

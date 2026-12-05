@@ -121,15 +121,24 @@ export const me = {
   deletePantry: (id) => api(`/me/pantry/${id}`, { method: 'DELETE' }),
   /** Quét hóa đơn / ảnh đồ mua (data URL) → bản nháp chờ xác nhận, chưa ghi gì vào tủ */
   scanPantry: (image) => api('/me/pantry/scan', { method: 'POST', body: { image } }),
-  /** Xác nhận bản quét: items = các dòng giữ lại [{ key, amount?, unit?, expiresOn? }] → { added, purchase, ticked } */
-  commitScan: (id, items) => api(`/me/pantry/scan/${encodeURIComponent(id)}/commit`, { method: 'POST', body: { items } }),
+  /** Xác nhận bản quét: items = các dòng giữ lại [{ key, amount?, unit?, expiresOn? }], mode = 'purchase' | 'inventory' */
+  commitScan: (id, items, mode) => api(`/me/pantry/scan/${encodeURIComponent(id)}/commit`, { method: 'POST', body: { ...(mode && { mode }), items } }),
   purchases: (params = {}) => api(`/me/purchases${qs(params)}`),
   /** Nhập nhanh 1 dòng: "trứng 10, 4 quả cà chua, 3 lạng thịt" → { added, unknown } */
   quickPantry: (text) => api('/me/pantry/quick', { method: 'POST', body: { text } }),
   /** Gợi ý 1 bữa, ưu tiên món nấu được ngay bằng đồ trong tủ: { slot, servings?, limit? } */
   suggestMeals: (body) => api('/me/meal-suggestions', { method: 'POST', body }),
-  /** Ước tính chi phí tối thiểu / thoải mái theo tùy chọn hiện tại. */
-  estimate: (params = {}) => api(`/me/plan-estimate${qs(params)}`),
+  /** Ước tính chi phí tối thiểu / thoải mái theo tùy chọn hiện tại (hoặc tùy chọn nháp đang chỉnh). */
+  estimate: (params = {}) => {
+    const search = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined || v === null) continue;
+      if (Array.isArray(v)) search.set(k, v.join(','));
+      else if (v !== '') search.set(k, String(v));
+    }
+    const q = search.toString();
+    return api(`/me/plan-estimate${q ? `?${q}` : ''}`);
+  },
 };
 
 /** Danh mục nguyên liệu chuẩn (gợi ý tên khi nhập tủ bếp). */

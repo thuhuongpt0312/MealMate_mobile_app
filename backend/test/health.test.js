@@ -32,4 +32,20 @@ describe('nguyên liệu chưa kiểm chứng', () => {
     assert.ok(c.lines.some((l) => l.ing.purine == null));
     assert.equal(hasUnverified(c), false);
   });
+
+  it('kiểm tra healthCheck trực tiếp cho món danh mục chuẩn và nguyên liệu nutrition=null', () => {
+    const compiled = recipes.map((r) => compileRecipe(r, index));
+    const goutOk = compiled.find((c) => healthCheck(c, ['GOUT']).ok);
+    const goutFail = compiled.find((c) => !healthCheck(c, ['GOUT']).ok);
+    const hyperFail = compiled.find((c) => !healthCheck(c, ['HYPERTENSION']).ok);
+    assert.ok(goutOk && goutFail && hyperFail);
+
+    // Nguyên liệu nutrition=null (không có source='ai') vẫn bị coi là chưa kiểm chứng
+    const noNutr = { id: 'inline-x', name: 'Nấm lạ', purine: null, salt: 0, nutrition: null, unitPrice: 0 };
+    const bad = { ...goutOk, lines: [...goutOk.lines, { ing: noNutr, amount: 50 }] };
+    assert.equal(hasUnverified(bad), true);
+    const check = healthCheck(bad, ['GOUT']);
+    assert.equal(check.ok, false);
+    assert.match(check.issues[0].reason, /chưa đủ dữ liệu dinh dưỡng \(Nấm lạ\) – chưa chắc an toàn/);
+  });
 });

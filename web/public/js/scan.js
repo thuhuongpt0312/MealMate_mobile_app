@@ -145,10 +145,7 @@ function reviewDraft(draft, { onDone }) {
       }
       submit.disabled = true;
       try {
-        const { added, ticked } = await api(`/me/pantry/scan/${encodeURIComponent(draft.id)}/commit`, {
-          method: 'POST',
-          body: { mode, items },
-        });
+        const { added, ticked } = await me.commitScan(draft.id, items, mode);
         close();
         toast(
           `Đã cất ${added.length} món vào tủ` + (mode === 'purchase' && ticked ? `, tick ${ticked} món trong danh sách đi chợ` : ''),

@@ -126,7 +126,7 @@ router.post('/meal-suggestions', (req, res) => {
     servings, startDate: date, healthConditions: conditions, seed: `suggest|${req.user.id}|${date}|${body.slot}`,
     recentIds: recentDishIds(req.user.id, date),
   };
-  if (body.avoid !== undefined) overrides.avoid = requireStringArray(body.avoid, 'avoid');
+  if (body.avoid !== undefined) overrides.avoid = [...new Set([...(prefs.avoid ?? []), ...requireStringArray(body.avoid, 'avoid')])];
 
   const params = plannerParams(req.user.id, overrides);
   const index = catalogIndex(params.ingredients);
@@ -171,7 +171,20 @@ router.get('/plan-estimate', (req, res) => {
   const servings = req.query.servings === undefined ? Math.min(prefs.servings, maxServings) : Number(req.query.servings);
   requireNumberInRange(days, 'Số ngày', 1, MAX_DAYS_PER_PLAN, { integer: true });
   requireNumberInRange(servings, 'Số người', 1, maxServings, { integer: true });
-  res.json({ ...estimateForUser(req.user.id, { days, servings }), weeklyBudget: prefs.weeklyBudget ?? null });
+  const overrides = {};
+  const splitList = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : []);
+  if (req.query.mealSlots !== undefined) {
+    const slots = splitList(req.query.mealSlots);
+    if (!slots.length || slots.some((s) => !isKeyOf(MEAL_SLOTS, s))) {
+      throw new HttpError(400, 'mealSlots không hợp lệ', { allowed: Object.keys(MEAL_SLOTS) });
+    }
+    overrides.mealSlots = [...new Set(slots)];
+  }
+  if (req.query.goal !== undefined) overrides.goal = requireText(req.query.goal, 'Mục tiêu', { max: 60 });
+  if (req.query.avoid !== undefined) overrides.avoid = splitList(req.query.avoid);
+  if (req.query.hasBasicSeasonings !== undefined) overrides.hasBasicSeasonings = req.query.hasBasicSeasonings !== 'false';
+  if (req.query.healthConditions !== undefined) overrides.healthConditions = requireHealthConditions(splitList(req.query.healthConditions));
+  res.json({ ...estimateForUser(req.user.id, { days, servings, overrides }), weeklyBudget: prefs.weeklyBudget ?? null });
 });
 
 // --- Tủ bếp ---

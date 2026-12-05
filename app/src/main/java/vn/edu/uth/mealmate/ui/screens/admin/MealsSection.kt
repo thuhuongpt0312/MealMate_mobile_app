@@ -626,7 +626,7 @@ private fun RecipeEditorDialog(
                                         amount = amt,
                                         unit = r.unit.trim(),
                                         group = r.group,
-                                        unitPrice = uPrice,
+                                        unitPrice = uPrice.toDouble(),
                                     )
                                 }
                             }

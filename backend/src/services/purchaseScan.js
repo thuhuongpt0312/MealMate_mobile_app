@@ -30,7 +30,7 @@ const usage = new Map();
 const READ_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    kind: { type: 'STRING', enum: ['receipt', 'order', 'groceries', 'other'], description: 'receipt = hóa đơn giấy; order = ảnh chụp màn hình đơn hàng online; groceries = ảnh đồ ăn thật (đồ mua ở chợ); other = không phải các loại trên' },
+    kind: { type: 'STRING', enum: ['receipt', 'order', 'groceries', 'pantry', 'other'], description: 'receipt = hóa đơn giấy; order = ảnh chụp màn hình đơn hàng online; groceries = ảnh đồ ăn vừa mua ở chợ; pantry = ảnh đồ đang để sẵn trong tủ lạnh/kệ bếp; other = không phải các loại trên' },
     store: { type: 'STRING', nullable: true },
     date: { type: 'STRING', nullable: true, description: 'Ngày mua dạng YYYY-MM-DD, null nếu không có' },
     total: { type: 'INTEGER', nullable: true, description: 'Tổng tiền thanh toán (đồng)' },
@@ -66,6 +66,7 @@ Hóa đơn siêu thị / cửa hàng (Bách Hóa Xanh, WinMart, Co.op, Circle K�
 Ảnh đồ ăn thật (đồ mua ở chợ bày ra bàn, không có hóa đơn):
 - Liệt kê từng thứ nhìn thấy, ước lượng lượng theo cách người Việt mua (1 bó rau, khoảng 300 g thịt, 6 quả cà chua),
   price = null, confident = false nếu chỉ ước lượng.
+Ảnh đồ đang có sẵn trong tủ lạnh / kệ bếp: dùng kind = "pantry", price = null, confident = false nếu chỉ ước lượng.
 Không đọc được thì bỏ qua dòng đó. Không bịa món không có trong ảnh. Ảnh không liên quan đến đồ ăn thì kind = "other", items rỗng.`;
 
 function rateLimit(userId, now = Date.now()) {
@@ -109,7 +110,7 @@ export async function scanPurchase(userId, { data, mimeType }) {
       confident: l.confident !== false,
     }));
 
-  const kind = ['receipt', 'order', 'groceries', 'other'].includes(read?.kind) ? read.kind : 'receipt';
+  const kind = ['receipt', 'order', 'groceries', 'pantry', 'other'].includes(read?.kind) ? read.kind : 'receipt';
   const date = isValidApiDate(read?.date) && read.date <= today() && read.date >= addDays(today(), -60) ? read.date : today();
   const food = lines.filter((l) => l.food);
   const resolved = await resolveIngredients(food.map((l, i) => ({

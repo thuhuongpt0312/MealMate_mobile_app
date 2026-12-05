@@ -72,6 +72,9 @@ data class ChooseMealRequest(
     val servings: Int,
 )
 
+data class ChosenPlanRefDto(val id: String? = null)
+
 data class ChooseMealResponse(
+    val plan: ChosenPlanRefDto? = null,
     val toBuy: List<SuggestionBuyDto>? = null,
 )

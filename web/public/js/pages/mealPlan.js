@@ -82,19 +82,19 @@ export default function render(container) {
     const dayView = h('div.stack');
 
     const drawSummary = () => {
-      const cost = plan.netCost ?? plan.totalCost;
+      const cost = plan.totalCost;
       const percent = budgetPercent(cost, plan.budget);
       const over = plan.budget && cost > plan.budget;
       const n = plan.nutrition;
       mount(summary, h('div.card.row.between.wrap', { style: { background: 'var(--green-dark)', color: '#fff', border: 0, gap: '16px' } },
         h('div.stack.tight',
-          h('div', { style: { fontSize: '12px', letterSpacing: '.08em', opacity: 0.8 } }, 'CHI PHÍ THỰC CỦA KỲ'),
+          h('div', { style: { fontSize: '12px', letterSpacing: '.08em', opacity: 0.8 } }, 'TIỀN ĐI CHỢ'),
           h('div', { style: { fontSize: '28px', fontWeight: 800 } }, formatVnd(cost)),
           plan.budget && h('div', { style: { opacity: 0.9, fontSize: '14px' } },
             over ? `Vượt ngân sách ${formatVnd(cost - plan.budget)} (ngân sách ${formatVnd(plan.budget)} cho ${plan.days.length} ngày)`
               : `${percent}% ngân sách ${formatVnd(plan.budget)} cho ${plan.days.length} ngày`),
           plan.carryoverValue > 0 && h('div', { style: { opacity: 0.8, fontSize: '13px' } },
-            `Tiền đi chợ ${formatVnd(plan.totalCost)}, trong đó ${formatVnd(plan.carryoverValue)} là đồ còn dư dùng tiếp (gạo, đồ khô…)`)),
+            `Trong đó ${formatVnd(plan.carryoverValue)} là đồ còn dư dùng tiếp (chi phí thực ${formatVnd(plan.netCost ?? cost)})`)),
         n && h('div.stack.tight', { style: { minWidth: '200px' } },
           h('div', { style: { fontSize: '12px', letterSpacing: '.08em', opacity: 0.8 } }, 'DINH DƯỠNG TB/NGƯỜI/NGÀY'),
           h('div', { style: { fontWeight: 700 } }, `${n.average.kcal} / ${n.target.kcal} kcal`),

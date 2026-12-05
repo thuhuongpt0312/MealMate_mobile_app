@@ -105,8 +105,6 @@ fun ScanScreen(onBack: () -> Unit, onDone: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .background(AppColors.Cream)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
         HeaderBar(

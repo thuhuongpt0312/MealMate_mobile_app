@@ -136,6 +136,24 @@ export function initAssistant({ refresh, navigate }) {
         card.disclaimer && h('div.muted.small', icon('info', 13), ' ', card.disclaimer),
         card.error && h('div.small', { style: { color: 'var(--red, #c0392b)' } }, card.error));
     }
+    if (card.type === 'plan_options') {
+      return h('div.assistant-card',
+        h('div.assistant-card-title', icon('calendar', 16), card.title),
+        card.options.map((o) => h('div.assistant-option', { class: card.chosen && o.buttons.some((b) => b.actionId === card.chosen) ? 'chosen' : '' },
+          o.label && h('span.sug-label', o.label),
+          o.sampleDishes?.length > 0 && h('div.small', h('strong', 'Món tiêu biểu: '), o.sampleDishes.join(', ')),
+          h('div.sug-money', h('strong', formatVnd(o.purchaseCost ?? 0)), ' tiền đi chợ',
+            card.note && h('span.muted.small', ` · ${card.note}`)),
+          h('div.muted.small', `${o.kcal} kcal · ${o.protein} g đạm · ${o.vegGrams} g rau/người/ngày`),
+          o.warnings?.length > 0 && h('ul.sug-warnings', o.warnings.slice(0, 3).map((w) =>
+            h('li', { class: w.type }, icon(w.type === 'good' ? 'check' : 'info', 14), h('span', w.text)))),
+          h('div.assistant-card-buttons', o.buttons.map((b) => cardButton(card, b))))),
+        card.advice?.length > 0 && h('details.assistant-advice',
+          h('summary', 'Lưu ý chế biến theo sức khỏe'),
+          h('ul', card.advice.map((a) => h('li', h('strong', `${a.label}: `), a.advice)))),
+        card.disclaimer && h('div.muted.small', icon('info', 13), ' ', card.disclaimer),
+        card.error && h('div.small', { style: { color: 'var(--red, #c0392b)' } }, card.error));
+    }
     if (card.type === 'choices') {
       return h('div.assistant-card',
         h('div.assistant-card-title', icon('sparkle', 16), card.question),
@@ -154,8 +172,10 @@ export function initAssistant({ refresh, navigate }) {
     const toggle = (code) => {
       if (done || busy) return;
       const on = card.selected.includes(code);
-      if (code === 'NONE') card.selected = on ? [] : ['NONE'];
-      else card.selected = on ? card.selected.filter((c) => c !== code) : [...card.selected.filter((c) => c !== 'NONE'), code];
+      if (code === 'NONE') {
+        card.selected = on ? [] : ['NONE'];
+        if (!on) card.other = '';
+      } else card.selected = on ? card.selected.filter((c) => c !== code) : [...card.selected.filter((c) => c !== 'NONE'), code];
       saveState(state);
       draw();
     };
@@ -179,14 +199,21 @@ export function initAssistant({ refresh, navigate }) {
       }, card.answered === b.reply ? icon('check', 15) : null, b.label))));
   }
 
-  function answerHousehold(card, button) {
+  async function answerHousehold(card, button) {
     if (busy || card.answered) return;
-    const labels = card.selected.map((code) => card.options.find((o) => o.code === code)?.label).filter(Boolean);
-    const other = (card.other ?? '').replace(/[\r\n[\]]+/g, ' ').trim().slice(0, 80);
+    const isSkip = button.reply === 'skip';
+    const labels = isSkip ? [] : card.selected.map((code) => card.options.find((o) => o.code === code)?.label).filter(Boolean);
+    const other = isSkip ? '' : (card.other ?? '').replace(/[\r\n[\]]+/g, ' ').trim().slice(0, 80);
     const save = { once: 'chỉ lần này', save: 'lưu luôn', skip: 'bỏ qua' }[button.reply] ?? 'bỏ qua';
+    const healthText = isSkip ? '(bỏ qua)' : (labels.length ? labels.join(', ') : '(chưa chọn)');
     card.answered = button.reply;
     saveState(state);
-    submit(`[Trả lời thẻ] Sức khỏe: ${labels.length ? labels.join(', ') : '(chưa chọn)'} · Khác: ${other || '(trống)'} · Lưu: ${save}`);
+    const ok = await submit(`[Trả lời thẻ] Sức khỏe: ${healthText} · Khác: ${other || '(trống)'} · Lưu: ${save}`);
+    if (!ok) {
+      card.answered = null;
+      saveState(state);
+      draw();
+    }
   }
 
   function openPath(path) {
@@ -285,13 +312,14 @@ export function initAssistant({ refresh, navigate }) {
 
   async function submit(text) {
     const message = (text ?? input.value).trim();
-    if (!message || busy) return;
+    if (!message || busy) return false;
     input.value = '';
     autoSize();
     state.messages.push({ role: 'user', text: message });
     busy = true;
     progress = [];
     draw();
+    let ok = false;
     try {
       const result = await assistantApi.chatStream({
         message,
@@ -308,8 +336,9 @@ export function initAssistant({ refresh, navigate }) {
       state.conversationId = result.conversationId;
       state.messages.push({ role: 'bot', text: result.reply, actions: result.actions, cards: result.cards });
       applyClientActions(result);
+      ok = true;
     } catch (err) {
-      if (err.status === 401) return; // phiên hết hạn: router tự đưa về đăng nhập
+      if (err.status === 401) return false; // phiên hết hạn: router tự đưa về đăng nhập
       state.messages.push({ role: 'bot', text: err.message || 'Có lỗi xảy ra, thử lại nhé.', error: true, actions: err.details?.actions });
       if (err.details?.changed?.length) refresh();
     } finally {
@@ -318,6 +347,7 @@ export function initAssistant({ refresh, navigate }) {
       if (session.isLoggedIn) draw();
       if (open) input.focus();
     }
+    return ok;
   }
 
   async function resetChat() {

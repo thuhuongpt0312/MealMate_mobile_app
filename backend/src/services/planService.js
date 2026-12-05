@@ -10,8 +10,9 @@ import { newId, store } from '../data/store.js';
 import { HttpError } from '../utils/http.js';
 import { addDays, DAY_MS, today } from '../utils/time.js';
 import {
-  alternativesFor, contextForPlan, generatePlan, gridFromPlan, minimumCost, nutritionSummary, shoppingItemsFrom, simulate,
+  alternativesFor, contextForPlan, evaluateCustomSchedule, generatePlan, gridFromPlan, minimumCost, nutritionSummary, proposePlans, shoppingItemsFrom, simulate,
 } from './mealPlanner.js';
+import { HEALTH_DISCLAIMER, healthAdvice, normalizeConditions } from './health.js';
 import { catalogIndex, findCatalogByName, publicRecipe, toIngredientUnit } from './recipeView.js';
 
 const DEFAULT_SLOTS = ['BREAKFAST', 'LUNCH', 'DINNER'];
@@ -107,9 +108,245 @@ export function createPlanForUser(user, { servings, days, startDate, requestId, 
   return plan;
 }
 
+/** Phương án thực đơn đang chờ người dùng chọn áp dụng: proposalId → { id, userId, …, expiresAt, applied } */
+const pendingProposals = new Map();
+const PROPOSAL_TTL_MS = 30 * 60_000;
+const sweepProposals = (now = Date.now()) => {
+  for (const [id, p] of pendingProposals) if (now > p.expiresAt) pendingProposals.delete(id);
+};
+export const _resetProposals = () => pendingProposals.clear();
+
+export function proposePlansForUser(user, { servings, days, startDate, mealSlots, budget, healthConditions }) {
+  sweepProposals();
+  const prefs = store.getPreferences(user.id);
+  const plans = store.listMealPlans(user.id);
+  const previous = [...plans].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const effectiveBudget = budget !== undefined ? budget : (prefs.weeklyBudget ? Math.round((prefs.weeklyBudget * days) / 7) : null);
+  const conditions = healthConditions !== undefined ? normalizeConditions(healthConditions) : (prefs.healthConditions ?? []);
+
+  const overrides = {
+    ...(mealSlots && { mealSlots }),
+    ...(healthConditions !== undefined && { healthConditions: conditions }),
+  };
+  const result = proposePlans({
+    ...plannerParams(user.id, overrides),
+    servings,
+    startDate,
+    days,
+    budget: effectiveBudget,
+    recentIds: previous?.days.flatMap((d) => d.meals) ?? [],
+    seed: `${user.id}|${plans.length}|propose|${Date.now()}`,
+  });
+  if (result.error) throw new HttpError(422, result.error);
+
+  const expiresAt = Date.now() + PROPOSAL_TTL_MS;
+  const options = result.options.map((opt) => {
+    const proposalId = newId();
+    pendingProposals.set(proposalId, {
+      id: proposalId,
+      userId: user.id,
+      label: opt.label,
+      servings,
+      budget: effectiveBudget,
+      weeklyBudget: prefs.weeklyBudget ?? null,
+      goal: prefs.goal,
+      plan: opt.plan,
+      shoppingItems: opt.shoppingItems,
+      expiresAt,
+      applied: false,
+    });
+    return {
+      proposalId,
+      label: opt.label,
+      purchaseCost: opt.plan.totalCost,
+      netCost: opt.plan.netCost,
+      kcal: opt.plan.nutrition.average.kcal,
+      protein: opt.plan.nutrition.average.protein,
+      vegGrams: opt.plan.nutrition.average.vegGrams,
+      shoppingCount: opt.shoppingItems.length,
+      tripsCount: opt.plan.trips.length,
+      sampleDishes: opt.sampleDishes,
+      warnings: opt.warnings,
+    };
+  });
+
+  return {
+    days,
+    servings,
+    startDate,
+    budget: effectiveBudget,
+    mealSlots: result.options[0]?.plan.mealSlots ?? (mealSlots || prefs.mealSlots || DEFAULT_SLOTS),
+    hasBasicSeasonings: prefs.hasBasicSeasonings !== false,
+    healthConditions: conditions,
+    advice: healthAdvice(conditions),
+    ...(conditions.length && { disclaimer: HEALTH_DISCLAIMER }),
+    options,
+  };
+}
+
+export function applyPlanProposal(user, proposalId) {
+  sweepProposals();
+  const proposal = pendingProposals.get(proposalId);
+  if (!proposal || proposal.userId !== user.id) {
+    throw new HttpError(404, 'Phương án thực đơn này đã hết hạn, bạn nhờ trợ lý tạo lại nhé');
+  }
+  if (proposal.applied) throw new HttpError(409, 'Phương án này đã được áp dụng rồi');
+  proposal.applied = true;
+
+  const ids = [...new Set(proposal.plan.days.flatMap((d) => d.meals))];
+  const plan = store.addMealPlan({
+    id: newId(),
+    userId: user.id,
+    version: 2,
+    servings: proposal.servings,
+    ...proposal.plan,
+    budget: proposal.budget,
+    weeklyBudget: proposal.weeklyBudget,
+    goal: proposal.goal,
+    ingredientCost: proposal.plan.mealValue,
+    cooked: {},
+    recipeSnapshots: { ...(proposal.customSnapshots ?? {}), ...snapshotsFor(ids) },
+    createdAt: new Date().toISOString(),
+  });
+  store.setShoppingList(plan.id, proposal.shoppingItems.map((i) => ({ id: newId(), ...i })));
+  return plan;
+}
+
+export function composeCustomPlanForUser(user, { label, days, servings, startDate, budget, healthConditions, recipes, schedule }) {
+  sweepProposals();
+  const prefs = store.getPreferences(user.id);
+  const effectiveBudget = budget !== undefined ? budget : (prefs.weeklyBudget ? Math.round((prefs.weeklyBudget * days) / 7) : null);
+  const conditions = healthConditions !== undefined ? normalizeConditions(healthConditions) : (prefs.healthConditions ?? []);
+  const params = plannerParams(user.id, { ...(healthConditions !== undefined && { healthConditions: conditions }) });
+  const index = catalogIndex(params.ingredients);
+
+  const idByKey = new Map();
+  const customSnapshots = {};
+  const customRecipes = [];
+  for (const r of recipes) {
+    const id = `ai-${newId().slice(0, 8)}`;
+    idByKey.set(r.key, id);
+    const slot = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'].includes(r.slot) ? r.slot : 'DINNER';
+    const role = ['ONE_DISH', 'MAIN', 'SOUP', 'VEG', 'RICE', 'SNACK'].includes(r.role) ? r.role : 'ONE_DISH';
+    const resolvedIngs = (r.ingredients ?? []).map((ing) => {
+      const cat = findCatalogByName(index, ing.name);
+      const amount = Math.max(0.01, Number(ing.amount) || 1);
+      const unit = String(ing.unit || cat?.unit || 'g').trim();
+      if (cat) {
+        const converted = toIngredientUnit(amount, unit, cat);
+        return {
+          ingredientId: cat.id,
+          name: cat.name,
+          amount: converted ?? amount,
+          unit: converted ? cat.unit : unit,
+          group: cat.group,
+          unitPrice: cat.unitPrice,
+        };
+      }
+      return { name: String(ing.name || 'Nguyên liệu').trim(), amount, unit, group: 'OTHER', unitPrice: 0 };
+    });
+    const raw = {
+      id,
+      name: String(r.name || 'Món ăn').trim().slice(0, 80),
+      slot,
+      slots: [slot],
+      role,
+      minutes: Math.max(5, Math.min(180, Math.round(Number(r.minutes) || 20))),
+      ingredients: resolvedIngs,
+      steps: Array.isArray(r.steps) && r.steps.length ? r.steps.map(String) : ['Sơ chế và nấu chín nguyên liệu.'],
+      status: 'published',
+    };
+    customRecipes.push(raw);
+    customSnapshots[id] = raw;
+  }
+
+  const daySchedule = Array.from({ length: days }, (_, idx) => {
+    const src = schedule[idx] ?? schedule[idx % schedule.length];
+    return {
+      slots: (src?.slots ?? []).map((s) => ({
+        slot: s.slot,
+        dishes: (s.dishKeys ?? []).map((k) => idByKey.get(k)).filter(Boolean),
+      })).filter((s) => s.dishes.length),
+    };
+  });
+
+  const evalFull = evaluateCustomSchedule({ ...params, servings, startDate, days, budget: effectiveBudget }, customRecipes, daySchedule);
+  if (evalFull.healthIssues) {
+    return { healthViolation: true, issues: evalFull.healthIssues };
+  }
+
+  const registerOption = (optLabel, evalRes, optDays) => {
+    const proposalId = newId();
+    const optBudget = effectiveBudget != null && optDays < days ? Math.round((effectiveBudget * optDays) / days) : effectiveBudget;
+    pendingProposals.set(proposalId, {
+      id: proposalId,
+      userId: user.id,
+      label: optLabel,
+      servings,
+      budget: effectiveBudget,
+      weeklyBudget: prefs.weeklyBudget ?? null,
+      goal: prefs.goal,
+      plan: evalRes.plan,
+      shoppingItems: evalRes.shoppingItems,
+      customSnapshots,
+      expiresAt: Date.now() + PROPOSAL_TTL_MS,
+      applied: false,
+    });
+    return {
+      proposalId,
+      label: optLabel,
+      days: optDays,
+      budgetUsed: optBudget,
+      purchaseCost: evalRes.plan.totalCost,
+      netCost: evalRes.plan.netCost,
+      kcal: evalRes.plan.nutrition.average.kcal,
+      protein: evalRes.plan.nutrition.average.protein,
+      vegGrams: evalRes.plan.nutrition.average.vegGrams,
+      shoppingCount: evalRes.shoppingItems.length,
+      tripsCount: evalRes.plan.trips.length,
+      sampleDishes: evalRes.sampleDishes,
+      warnings: evalRes.warnings,
+      shoppingPreview: evalRes.shoppingItems.slice(0, 10).map((i) => `${i.name} (${i.amount} ${i.unit}, ${i.cost.toLocaleString('vi-VN')}đ)`),
+    };
+  };
+
+  const options = [];
+  let trimmedInfo = null;
+  if (effectiveBudget && evalFull.plan.totalCost > effectiveBudget * 2.5 && days > 1) {
+    const feasibleDays = Math.max(1, Math.min(days - 1, Math.floor((days * effectiveBudget) / Math.max(1, evalFull.plan.totalCost))));
+    const evalShort = evaluateCustomSchedule(
+      { ...params, servings, startDate, days: feasibleDays, budget: effectiveBudget },
+      customRecipes,
+      daySchedule.slice(0, feasibleDays),
+    );
+    options.push(registerOption(`${label || 'Tiết kiệm tối giản'} (${feasibleDays} ngày vừa ngân sách)`, evalShort, feasibleDays));
+    trimmedInfo = {
+      trimmedToDays: feasibleDays,
+      requestedDays: days,
+      requestedCost: evalFull.plan.totalCost,
+      requestedKcal: evalFull.plan.nutrition.average.kcal,
+    };
+  } else {
+    options.push(registerOption(label || 'Phương án cá nhân hóa', evalFull, days));
+  }
+
+  return {
+    days: options[0].days,
+    servings,
+    startDate,
+    budget: effectiveBudget,
+    hasBasicSeasonings: prefs.hasBasicSeasonings !== false,
+    healthConditions: conditions,
+    advice: healthAdvice(conditions),
+    ...(conditions.length && { disclaimer: HEALTH_DISCLAIMER }),
+    ...(trimmedInfo ?? {}),
+    options,
+  };
+}
+
 /** Ước tính chi phí tuần cho tùy chọn hiện tại: mức tối thiểu (vẫn đủ chất, đa dạng) và mức thoải mái. */
-export function estimateForUser(userId, { days, servings }) {
-  const params = { ...plannerParams(userId), servings, days, startDate: today(), seed: `estimate|${userId}` };
+export function estimateForUser(userId, { days, servings, overrides = {} }) {
+  const params = { ...plannerParams(userId, overrides), servings, days, startDate: today(), seed: `estimate|${userId}` };
   const minimum = minimumCost(params);
   const comfortable = generatePlan({ ...params, budget: null }).plan?.netCost ?? minimum;
   const perPersonDay = (n) => Math.round(n / Math.max(1, days * servings) / 100) * 100;

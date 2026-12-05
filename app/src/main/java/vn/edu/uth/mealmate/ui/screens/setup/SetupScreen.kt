@@ -104,7 +104,9 @@ fun SetupScreen(
                     onToggleAvoid = vm::toggleAvoid,
                     healthOptions = state.healthOptions,
                     health = state.healthConditions,
+                    healthNone = state.healthNone,
                     onToggleHealth = vm::toggleHealth,
+                    onSelectNoHealth = vm::selectNoHealth,
                     healthDisclaimer = state.healthDisclaimer,
                 )
             }
@@ -295,7 +297,9 @@ private fun BudgetStep(
     onToggleAvoid: (String) -> Unit,
     healthOptions: List<HealthOption>,
     health: Set<String>,
+    healthNone: Boolean,
     onToggleHealth: (String) -> Unit,
+    onSelectNoHealth: () -> Unit,
     healthDisclaimer: String,
 ) {
     StepTitle("Ngân sách mỗi tuần", "Dùng để cảnh báo khi thực đơn vượt mức chi tiêu.")
@@ -356,6 +360,15 @@ private fun BudgetStep(
                 ),
             )
         }
+        FilterChip(
+            selected = healthNone && health.isEmpty(),
+            onClick = onSelectNoHealth,
+            label = { Text("Không ai bị bệnh") },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = AppColors.GreenSoft,
+                selectedLabelColor = AppColors.GreenDark,
+            ),
+        )
     }
     Spacer(Modifier.height(8.dp))
     Text(healthDisclaimer, fontSize = 12.sp, color = AppColors.Muted)

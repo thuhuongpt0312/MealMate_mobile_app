@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
+import vn.edu.uth.mealmate.data.remote.effectiveSlots
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
 import vn.edu.uth.mealmate.ui.components.HeaderBar
 import vn.edu.uth.mealmate.ui.components.LoadingView
@@ -109,7 +110,9 @@ fun NutritionScreen(onBack: () -> Unit = {}) {
 
                 val dailyCalories = currentPlan.days.map { day ->
                     val label = parseApiDate(day.date)?.dayOfWeek?.shortLabel() ?: day.date.takeLast(2)
-                    val kcal = day.meals.sumOf { id -> recipes[id]?.calories ?: 0 }
+                    val kcal = day.effectiveSlots(recipes).sumOf { (_, dishIds) ->
+                        dishIds.sumOf { id -> recipes[id]?.calories ?: 0 }
+                    }
                     label to kcal
                 }
 
@@ -252,8 +255,8 @@ fun NutritionScreen(onBack: () -> Unit = {}) {
 
                 Spacer(Modifier.height(12.dp))
 
-                val allPlannedRecipes = currentPlan.days.flatMap { it.meals }.mapNotNull { recipes[it] }
-                val totalPlanKcal = allPlannedRecipes.sumOf { it.calories }.coerceAtLeast(1)
+                val slotEntries = currentPlan.days.flatMap { it.effectiveSlots(recipes) }
+                val totalPlanKcal = slotEntries.sumOf { (_, dishIds) -> dishIds.sumOf { recipes[it]?.calories ?: 0 } }.coerceAtLeast(1)
 
                 Box(
                     modifier = Modifier
@@ -265,9 +268,9 @@ fun NutritionScreen(onBack: () -> Unit = {}) {
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MealSlot.entries.forEach { slot ->
-                            val slotKcal = allPlannedRecipes
-                                .filter { it.slot == slot.name }
-                                .sumOf { it.calories }
+                            val slotKcal = slotEntries
+                                .filter { it.first == slot.name }
+                                .sumOf { (_, dishIds) -> dishIds.sumOf { recipes[it]?.calories ?: 0 } }
                             val avgSlotKcal = slotKcal / currentPlan.days.size
                             val ratio = (slotKcal.toFloat() / totalPlanKcal.toFloat()).coerceIn(0f, 1f)
 

@@ -352,4 +352,144 @@ describe('trợ lý AI – gọi công cụ thay người dùng', () => {
     assert.match(system, /ask_household/);
     assert.match(system, /Tham khảo – món này chưa có trong MealMate/);
   });
+
+  it('propose_meal_plans: ép hỏi sức khỏe khi healthConfirmed=false, chặn 100k/6 người/7 ngày và đưa phương án trước khi áp dụng', async () => {
+    const { token } = await register();
+    await call('PUT', '/me/preferences', { token, body: { servings: 6, weeklyBudget: 100_000, avoid: ['Đậu phộng'] } });
+
+    // 1. Chưa xác nhận sức khỏe → code tự chặn propose_meal_plans và trả thẻ ask_household, 0 thực đơn được tạo
+    scripted([
+      () => [fn('propose_meal_plans', { days: 7, servings: 6, budget: 100_000 })],
+      (req) => {
+        const res = lastResponses(req)[0].response;
+        assert.equal(res.needsHouseholdInfo, true);
+        return [{ text: 'Cho mình hỏi tình trạng sức khỏe cả nhà trước nhé.' }];
+      },
+    ]);
+    const asked = await call('POST', '/assistant/chat', { token, body: { message: 'Lên thực đơn tuần này giúp mình' } });
+    assert.equal(asked.status, 200);
+    assert.equal(asked.body.cards[0].type, 'ask_household');
+    assert.equal(asked.body.cards[0].context, 'plan');
+    assert.equal((await call('GET', '/meal-plans', { token })).body.items.length, 0);
+
+    // 2. Xác nhận sức khỏe rỗng → healthConfirmed = true, gọi lại propose_meal_plans → chặn cứng ngân sách 100k, KHÔNG có nút 7 ngày 1.6tr
+    await call('PUT', '/me/preferences', { token, body: { healthConditions: [] } });
+    scripted([
+      () => [fn('propose_meal_plans', { days: 7, servings: 6, budget: 100_000 })],
+      (req) => {
+        const res = lastResponses(req)[0].response;
+        assert.equal(res.budgetImpossible, true);
+        assert.equal(res.budgetInsufficient, true);
+        assert.ok(res.cheapestFull > 500_000);
+        return [{ text: '100.000đ chưa đủ cho 6 người trong 7 ngày. Bạn chọn hướng bên dưới nhé.' }];
+      },
+    ]);
+    const guard = await call('POST', '/assistant/chat', { token, body: { message: 'Lên thực đơn tuần này giúp mình', conversationId: asked.body.conversationId } });
+    assert.equal(guard.status, 200);
+    assert.equal(guard.body.cards[0].type, 'choices');
+    assert.ok(guard.body.cards[0].buttons.some((b) => b.navigate === '/pantry'));
+    assert.ok(!guard.body.cards[0].buttons.some((b) => b.label.includes('7 ngày')));
+    assert.equal((await call('GET', '/meal-plans', { token })).body.items.length, 0);
+
+    // 2b. Kể cả gọi allowOverBudget=true cho 100k/6 người/7 ngày vẫn bị chặn cứng
+    scripted([
+      () => [fn('propose_meal_plans', { days: 7, servings: 6, budget: 100_000, allowOverBudget: true })],
+      (req) => {
+        assert.equal(lastResponses(req)[0].response.budgetImpossible, true);
+        return [{ text: 'Không thể tạo thực đơn 7 ngày cho 6 người với 100.000đ.' }];
+      },
+    ]);
+    const stillBlocked = await call('POST', '/assistant/chat', { token, body: { message: 'phải là 100k cho 7d', conversationId: asked.body.conversationId } });
+    assert.equal(stillBlocked.status, 200);
+    assert.equal(stillBlocked.body.cards[0].type, 'choices');
+    assert.equal((await call('GET', '/meal-plans', { token })).body.items.length, 0);
+
+    // 3. Bấm "Gợi ý 1 bữa trong 100.000đ" → ra thẻ meal_options
+    const oneMealBtn = guard.body.cards[0].buttons.find((b) => b.label.includes('1 bữa'));
+    assert.ok(oneMealBtn?.actionId);
+    const oneMeal = await call('POST', `/assistant/actions/${oneMealBtn.actionId}`, { token, body: {} });
+    assert.equal(oneMeal.status, 200);
+    assert.equal(oneMeal.body.cards[0].type, 'meal_options');
+
+    // 4. Với ngân sách hợp lý (2 người, 800.000đ, 7 ngày) → ra thẻ plan_options (chưa lưu DB), bấm "Áp dụng" mới lưu
+    scripted([
+      () => [fn('propose_meal_plans', { days: 7, servings: 2, budget: 800_000, healthConditions: [] })],
+      () => [{ text: 'Đây là các phương án thực đơn 7 ngày cho 2 người.' }],
+    ]);
+    const props = await call('POST', '/assistant/chat', { token, body: { message: 'Lên thực đơn 7 ngày cho 2 người, ngân sách 800k', conversationId: asked.body.conversationId } });
+    assert.equal(props.status, 200);
+    const planCard = props.body.cards[0];
+    assert.equal(planCard.type, 'plan_options');
+    assert.ok(planCard.options.length >= 2 && planCard.options.length <= 3);
+    assert.equal((await call('GET', '/meal-plans', { token })).body.items.length, 0);
+
+    const applyBtn = planCard.options[0].buttons[0];
+    const applied = await call('POST', `/assistant/actions/${applyBtn.actionId}`, { token, body: {} });
+    assert.equal(applied.status, 200);
+    assert.ok(applied.body.clientActions.some((a) => a.type === 'activePlan'));
+    assert.equal((await call('GET', '/meal-plans', { token })).body.items.length, 1);
+
+    // 5. suggest_meal với avoid mới không ghi đè mất avoid đã lưu ('Đậu phộng')
+    const sug = await call('POST', '/me/meal-suggestions', { token, body: { slot: 'DINNER', servings: 2, avoid: ['Hải sản'] } });
+    assert.equal(sug.status, 200);
+    for (const item of sug.body.items) {
+      const names = item.recipes.map((r) => r.name.toLowerCase()).join(' ');
+      assert.ok(!names.includes('tôm') && !names.includes('đậu phộng'), names);
+    }
+  });
+
+  it('compose_custom_plan: lọc bệnh thật, trừ tủ bếp thật, tự rút ngày vừa ngân sách 100k và áp dụng thành danh sách đi chợ', async () => {
+    const { token } = await register();
+    await call('PUT', '/me/preferences', { token, body: { servings: 6, weeklyBudget: 100_000, healthConditions: ['GOUT'] } });
+    // Nhà đã có sẵn 10 quả trứng gà trong tủ
+    await call('POST', '/me/pantry', { token, body: { name: 'Trứng gà', amount: 10, unit: 'quả' } });
+
+    const badRecipes = [
+      { key: 'tom', name: 'Tôm rang', slot: 'DINNER', role: 'MAIN', ingredients: [{ name: 'Tôm thẻ', amount: 100, unit: 'g' }] },
+    ];
+    const okRecipes = [
+      { key: 'chao', name: 'Cháo trắng trứng', slot: 'BREAKFAST', role: 'ONE_DISH', ingredients: [{ name: 'Gạo tẻ thơm', amount: 80, unit: 'g' }, { name: 'Trứng gà', amount: 1, unit: 'quả' }] },
+      { key: 'dau', name: 'Đậu hũ sốt cà chua', slot: 'LUNCH', role: 'MAIN', ingredients: [{ name: 'Đậu hũ trắng', amount: 1, unit: 'miếng' }, { name: 'Cà chua', amount: 50, unit: 'g' }] },
+      { key: 'rau', name: 'Rau muống luộc', slot: 'DINNER', role: 'VEG', ingredients: [{ name: 'Rau muống', amount: 0.25, unit: 'bó' }] },
+      { key: 'com', name: 'Cơm trắng', slot: 'DINNER', role: 'RICE', ingredients: [{ name: 'Gạo tẻ thơm', amount: 100, unit: 'g' }] },
+    ];
+    const okSchedule = [{
+      slots: [
+        { slot: 'BREAKFAST', dishKeys: ['chao'] },
+        { slot: 'LUNCH', dishKeys: ['dau', 'com'] },
+        { slot: 'DINNER', dishKeys: ['dau', 'rau', 'com'] },
+      ],
+    }];
+
+    // Gọi với món có tôm (vi phạm GOUT) → code chặn ngay, sau đó model sửa lại thành công thức hợp GOUT
+    scripted([
+      () => [fn('compose_custom_plan', { label: 'Tiết kiệm tối giản', days: 7, servings: 6, budget: 100_000, recipes: badRecipes, schedule: [{ slots: [{ slot: 'DINNER', dishKeys: ['tom'] }] }] })],
+      (req) => {
+        const res = lastResponses(req)[0].response;
+        assert.equal(res.healthViolation, true);
+        assert.match(res.issues[0].issues[0], /Gout/i);
+        return [fn('compose_custom_plan', { label: 'Tiết kiệm tối giản', days: 7, servings: 6, budget: 100_000, recipes: okRecipes, schedule: okSchedule })];
+      },
+      (req) => {
+        const res = lastResponses(req)[0].response;
+        assert.equal(res.shownToUserAsCardWithButtons, true);
+        assert.ok(res.trimmedToDays >= 1 && res.trimmedToDays < 7, `trimmedToDays=${res.trimmedToDays}`);
+        assert.ok(res.options[0].purchaseCost <= 150_000, `cost=${res.options[0].purchaseCost}`);
+        return [{ text: 'Mình đã tính phương án tối giản theo tủ bếp và bệnh lý của nhà bạn.' }];
+      },
+    ]);
+
+    const chatRes = await call('POST', '/assistant/chat', { token, body: { message: 'Soạn thực đơn tối giản 7 ngày cho 6 người, 100k' } });
+    assert.equal(chatRes.status, 200);
+    const card = chatRes.body.cards[0];
+    assert.equal(card.type, 'plan_options');
+    const applyBtn = card.options[0].buttons[0];
+    const applied = await call('POST', `/assistant/actions/${applyBtn.actionId}`, { token, body: {} });
+    assert.equal(applied.status, 200);
+
+    const plans = (await call('GET', '/meal-plans', { token })).body.items;
+    assert.equal(plans.length, 1);
+    const list = (await call('GET', `/meal-plans/${plans[0].id}/shopping-list`, { token })).body.items;
+    assert.ok(list.length > 0);
+  });
 });

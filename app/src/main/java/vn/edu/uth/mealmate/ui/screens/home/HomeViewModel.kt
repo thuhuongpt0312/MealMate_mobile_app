@@ -15,6 +15,7 @@ import vn.edu.uth.mealmate.data.remote.RecipeDto
 import vn.edu.uth.mealmate.data.remote.SuggestApi
 import vn.edu.uth.mealmate.data.remote.SuggestRequest
 import vn.edu.uth.mealmate.data.remote.SuggestionDto
+import vn.edu.uth.mealmate.data.remote.effectiveSlots
 import vn.edu.uth.mealmate.data.remote.toUserErrorMessage
 import vn.edu.uth.mealmate.util.formatVnd
 import vn.edu.uth.mealmate.data.repository.MealMateRepository
@@ -46,6 +47,7 @@ data class HomeUiState(
     val message: String? = null,
     /** Lỗi chọn món, hiện ngay trong bảng gợi ý. */
     val chooseError: String? = null,
+    val mealSlots: List<String> = emptyList(),
 )
 
 class HomeViewModel(
@@ -81,6 +83,7 @@ class HomeViewModel(
                 nextMeal = nextMeal,
                 error = (planResult.exceptionOrNull() ?: meResult.exceptionOrNull() ?: prefsResult.exceptionOrNull())?.message,
                 suggestions = if (nextMeal == null) _uiState.value.suggestions else emptyList(),
+                mealSlots = preferences?.mealSlots.orEmpty(),
             )
             // Hôm nay chưa có món: gợi ý mâm từ đồ trong tủ cho thẻ "Thực đơn hôm nay"
             if (nextMeal == null) loadSuggestions()
@@ -88,7 +91,13 @@ class HomeViewModel(
     }
 
     private suspend fun loadSuggestions() {
-        val slot = mealSlotForHour(LocalTime.now().hour).let { if (it == MealSlot.SNACK) MealSlot.DINNER else it }
+        val preferred = mealSlotForHour(LocalTime.now().hour).let { if (it == MealSlot.SNACK) MealSlot.DINNER else it }
+        val userSlots = _uiState.value.mealSlots
+        val slot = if (userSlots.isNotEmpty() && preferred.name !in userSlots) {
+            MealSlot.entries.firstOrNull { it.name in userSlots } ?: preferred
+        } else {
+            preferred
+        }
         val servings = _uiState.value.servings ?: 2
         runCatching { suggestApi.suggestMeals(SuggestRequest(slot = slot.name, servings = servings, limit = 3)) }
             .onSuccess { res ->
@@ -129,6 +138,7 @@ class HomeViewModel(
             runCatching {
                 suggestApi.chooseMeal(ChooseMealRequest(slot = state.suggestSlot.name, dishes = dishes, servings = state.servings ?: 2))
             }.onSuccess { res ->
+                res.plan?.id?.let { repository.selectPlan(it) }
                 val toBuy = res.toBuy.orEmpty()
                 val message = if (toBuy.isNotEmpty()) {
                     "Đã chọn. Cần mua ${toBuy.size} thứ (~${formatVnd(toBuy.sumOf { it.cost ?: 0L })}), đã ghi vào danh sách mua sắm."
@@ -146,8 +156,11 @@ class HomeViewModel(
     private fun nextMealToday(plan: MealPlanDto): RecipeDto? {
         val today = LocalDate.now()
         val day = plan.days.find { parseApiDate(it.date) == today } ?: return null
-        val meals = day.meals.mapNotNull { plan.recipes?.get(it) }
-        val slot = mealSlotForHour(LocalTime.now().hour).name
-        return meals.find { it.slot == slot } ?: meals.firstOrNull()
+        val recipes = plan.recipes.orEmpty()
+        val slots = day.effectiveSlots(recipes)
+        val currentSlot = mealSlotForHour(LocalTime.now().hour).name
+        val slotEntry = slots.find { it.first == currentSlot } ?: slots.firstOrNull() ?: return null
+        val dishRecipes = slotEntry.second.mapNotNull { recipes[it] }
+        return dishRecipes.firstOrNull { it.role != "RICE" } ?: dishRecipes.firstOrNull()
     }
 }

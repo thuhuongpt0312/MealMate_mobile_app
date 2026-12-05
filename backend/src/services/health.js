@@ -76,7 +76,7 @@ export const normalizeConditions = (list) => [...new Set((Array.isArray(list) ? 
 export const isUnverifiedIngredient = (ing) => ing?.source === 'ai' || !ing?.nutrition;
 
 /** Tên các nguyên liệu chưa kiểm chứng của 1 món đã biên dịch. */
-export const unverifiedNames = (compiled) => [...new Set((compiled?.lines ?? []).filter((l) => isUnverifiedIngredient(l.ing)).map((l) => l.ing.name))];
+export const unverifiedNames = (compiled) => [...new Set((compiled?.lines ?? []).filter((l) => isUnverifiedIngredient(l.ing)).map((l) => l.ing?.name ?? 'không rõ'))];
 
 /** Món (hoặc mâm: mảng món) có nguyên liệu chưa kiểm chứng không. */
 export const hasUnverified = (compiled) => (Array.isArray(compiled) ? compiled : [compiled]).some((c) => unverifiedNames(c).length > 0);

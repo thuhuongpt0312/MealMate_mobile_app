@@ -79,7 +79,7 @@ internal object AssistantChat {
     val state: StateFlow<AssistantUiState> = _state.asStateFlow()
 
     /** Đường dẫn route Android màn cần mở theo yêu cầu của trợ lý. */
-    private val _navigation = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val _navigation = MutableSharedFlow<String>(extraBufferCapacity = 0)
     val navigation: SharedFlow<String> = _navigation.asSharedFlow()
 
     private val ids = java.util.concurrent.atomic.AtomicLong(1)
@@ -187,22 +187,27 @@ internal object AssistantChat {
             code in selected -> selected - code
             else -> (selected - NONE_CODE) + code
         }
-        card.copy(selectedCodes = next)
+        card.copy(selectedCodes = next, otherText = if (code == NONE_CODE && NONE_CODE in next) "" else card.otherText)
     }
 
-    fun setOtherText(cardId: Long, text: String) = updateCard(cardId) { if (it.answered) it else it.copy(otherText = text.take(200)) }
+    fun setOtherText(cardId: Long, text: String) = updateCard(cardId) { if (it.answered) it else it.copy(otherText = text.take(80)) }
 
     /** Bấm nút của thẻ ask_household: gửi lại một tin chat đúng mẫu. */
     fun answerHousehold(cardId: Long, button: AssistantButtonDto) {
         val card = findCard(cardId) ?: return
         if (_state.value.busy || card.answered) return
+        val isSkip = button.reply == "skip"
         val options = card.dto.options.orEmpty()
-        val health = options
-            .filter { it.code != null && it.code in card.selectedCodes }
-            .mapNotNull { it.label }
-            .ifEmpty { listOf("(chưa chọn)") }
-            .joinToString(", ")
-        val other = card.otherText.trim().ifEmpty { "(trống)" }
+        val health = if (isSkip) {
+            "(bỏ qua)"
+        } else {
+            options
+                .filter { it.code != null && it.code in card.selectedCodes }
+                .mapNotNull { it.label }
+                .ifEmpty { listOf("(chưa chọn)") }
+                .joinToString(", ")
+        }
+        val other = if (isSkip) "(trống)" else card.otherText.replace(Regex("[\\r\\n\\[\\]]+"), " ").trim().take(80).ifEmpty { "(trống)" }
         val save = when (button.reply) {
             "once" -> "chỉ lần này"
             "save" -> "lưu luôn"
@@ -276,7 +281,7 @@ internal object AssistantChat {
                 "navigate" -> assistantRouteFor(a.path)?.let { route = it }
             }
         }
-        if (route != null) _navigation.tryEmit(route!!) else if (refresh) bumpData()
+        if (route != null && _navigation.subscriptionCount.value > 0) _navigation.tryEmit(route!!) else if (refresh) bumpData()
     }
 
     /** Báo các màn đang giữ dữ liệu thực đơn tải lại. */
@@ -322,7 +327,7 @@ internal object AssistantChat {
     }
 
     const val NONE_CODE = "NONE"
-    private val SUPPORTED_CARDS = setOf("meal_options", "choices", "ask_household")
+    private val SUPPORTED_CARDS = setOf("meal_options", "plan_options", "choices", "ask_household")
 }
 
 class AssistantViewModel : ViewModel() {

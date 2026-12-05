@@ -169,7 +169,7 @@ fun AssistantScreen(onBack: () -> Unit, onNavigate: (route: String) -> Unit) {
                     }
                 }
             }
-            if (state.enabled == false) {
+            if (state.enabled == false && state.messages.lastOrNull()?.isError != true) {
                 item(key = "disabled") {
                     BotBubble(background = ErrorBg, border = ErrorBg) {
                         Text("Trợ lý AI chưa được bật trên máy chủ, nên mình chưa trả lời được.", fontSize = 14.sp, color = ErrorInk)
@@ -292,7 +292,7 @@ private fun MessageItem(
         }
         message.cards.forEach { card ->
             when (card.dto.type) {
-                "meal_options" -> MealOptionsCard(card, busy, onRunAction, onDismiss, onNavigate)
+                "meal_options", "plan_options" -> MealOptionsCard(card, busy, onRunAction, onDismiss, onNavigate)
                 "choices" -> ChoicesCard(card, busy, onRunAction, onDismiss, onNavigate)
                 "ask_household" -> AskHouseholdCard(card, busy, onToggleHealth, onOtherText, onAnswer)
             }
@@ -451,6 +451,7 @@ private fun MealOption(
             )
         }
         val recipes = option.recipes.orEmpty().filter { !it.name.isNullOrBlank() }
+        val sampleDishes = option.sampleDishes.orEmpty().filter { it.isNotBlank() }
         if (recipes.isNotEmpty()) {
             Text(
                 text = buildAnnotatedString {
@@ -461,6 +462,11 @@ private fun MealOption(
                     }
                 },
                 fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, color = AppColors.Ink,
+            )
+        } else if (sampleDishes.isNotEmpty()) {
+            Text(
+                text = "Món tiêu biểu: " + sampleDishes.joinToString(", "),
+                fontSize = 13.sp, lineHeight = 18.sp, color = AppColors.Ink,
             )
         }
         option.purchaseCost?.let { cost ->
@@ -476,6 +482,7 @@ private fun MealOption(
         val stats = listOfNotNull(
             option.kcal?.let { "${it.roundToInt()} kcal" },
             option.protein?.let { "${formatAmount((it * 10).roundToInt() / 10.0)} g đạm/người" },
+            option.vegGrams?.let { "${it.roundToInt()} g rau" },
             option.minutes?.let { "${it.roundToInt()} phút" },
         )
         if (stats.isNotEmpty()) Text(stats.joinToString(" · "), fontSize = 12.sp, color = AppColors.Muted)

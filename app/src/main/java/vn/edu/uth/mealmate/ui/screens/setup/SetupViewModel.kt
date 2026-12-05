@@ -31,6 +31,8 @@ data class SetupUiState(
     /** Danh sách tình trạng để chọn: lấy từ server, lỗi thì dùng [DEFAULT_HEALTH_OPTIONS]. */
     val healthOptions: List<HealthOption> = DEFAULT_HEALTH_OPTIONS,
     val healthDisclaimer: String = DEFAULT_HEALTH_DISCLAIMER,
+    val healthTouched: Boolean = false,
+    val healthNone: Boolean = false,
 ) {
     companion object {
         const val STEPS = 3
@@ -89,6 +91,8 @@ class SetupViewModel(
                             healthConditions = prefs.healthConditions.orEmpty().toSet(),
                             healthOptions = options,
                             healthDisclaimer = health?.disclaimer?.takeIf { d -> d.isNotBlank() } ?: SetupUiState.DEFAULT_HEALTH_DISCLAIMER,
+                            healthTouched = prefs.healthConfirmed == true || !prefs.healthConditions.isNullOrEmpty(),
+                            healthNone = prefs.healthConfirmed == true && prefs.healthConditions.isNullOrEmpty(),
                         )
                     }
                 }
@@ -109,7 +113,15 @@ class SetupViewModel(
     }
 
     fun toggleHealth(key: String) = _uiState.update {
-        it.copy(healthConditions = if (key in it.healthConditions) it.healthConditions - key else it.healthConditions + key)
+        it.copy(
+            healthConditions = if (key in it.healthConditions) it.healthConditions - key else it.healthConditions + key,
+            healthTouched = true,
+            healthNone = false,
+        )
+    }
+
+    fun selectNoHealth() = _uiState.update {
+        it.copy(healthConditions = emptySet(), healthTouched = true, healthNone = true)
     }
 
     /** Trả về false nếu đang ở bước đầu (để màn hình tự đóng). */
@@ -136,8 +148,8 @@ class SetupViewModel(
                 weeklyBudget = state.weeklyBudget,
                 tastes = state.tastes,
                 avoid = state.avoid.toList(),
-                // Luôn gửi, kể cả rỗng, để bỏ chọn hết cũng được lưu
-                healthConditions = state.healthConditions.toList(),
+                // Chỉ gửi healthConditions khi người dùng đã chọn (kể cả "Không ai bị bệnh"), để không bật nhầm healthConfirmed
+                healthConditions = if (state.healthTouched) state.healthConditions.toList() else null,
             )
             repository.updatePreferences(prefs)
                 .onSuccess {

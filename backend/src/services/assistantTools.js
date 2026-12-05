@@ -4,6 +4,7 @@
 // Kết quả trả cho model được rút gọn (chỉ trường cần thiết) để tiết kiệm token và tránh model đọc nhầm.
 import { MEAL_SLOTS } from '../data/seed.js';
 import { HEALTH_CONDITIONS } from './health.js';
+import { cheapestIngredientsSummary } from './mealPlanner.js';
 import { plain } from './recipeView.js';
 
 const SLOTS = Object.keys(MEAL_SLOTS);
@@ -45,6 +46,39 @@ const HOUSEHOLD_OPTIONS = [
 const BUTTON_TOOLS = new Set(['update_preferences', 'create_meal_plan', 'add_meal_to_plan', 'swap_meal', 'set_meal_cooked',
   'set_shopping_items_bought', 'add_shopping_item', 'remove_shopping_item', 'rebuild_shopping_list', 'add_pantry_items',
   'update_pantry_item', 'remove_pantry_items', 'set_favorite', 'open_screen', 'delete_meal_plan']);
+
+const fmt = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`;
+
+/** Kiểm tra bằng CODE xem đã biết sức khỏe cả nhà chưa; nếu chưa (hoặc đổi số người mà chưa nói sức khỏe) → hiện thẻ ask_household và chặn chạy tiếp. */
+async function ensureHouseholdHealth(args, ctx, context) {
+  const prefs = await ctx.api('GET', '/me/preferences');
+  const servingsChanged = args.servings != null && args.servings !== prefs.servings;
+  if (args.healthConditions === undefined && !args.skipHealthCheck && (!prefs.healthConfirmed || servingsChanged)) {
+    const meta = await ctx.api('GET', '/meta').catch(() => null);
+    const maxServings = meta?.maxServings ?? 10;
+    const reason = !prefs.healthConfirmed
+      ? 'Để mình lọc món an toàn cho cả nhà.'
+      : `Bạn đổi sang ${args.servings} người – xác nhận lại sức khỏe cả nhà nhé.`;
+    ctx.cards.push({
+      type: 'ask_household',
+      reason,
+      context,
+      options: HOUSEHOLD_OPTIONS.map((o) => ({ ...o })),
+      buttons: [
+        ...(context === 'suggest' ? [{ label: 'Chỉ lần này', reply: 'once' }] : []),
+        { label: 'Lưu luôn', reply: 'save', primary: true },
+        { label: 'Bỏ qua', reply: 'skip' },
+      ],
+    });
+    return {
+      needsHouseholdInfo: true,
+      shownToUserAsCard: true,
+      waitingForUserReply: true,
+      ...(args.servings > maxServings && { servingsLimitNote: `App tính tối đa ${maxServings} người/mâm` }),
+    };
+  }
+  return null;
+}
 
 // ---------- Tiện ích ----------
 async function planIdOf(ctx, planId) {
@@ -154,7 +188,7 @@ export const TOOLS = [
   },
   {
     name: 'estimate_budget',
-    description: 'Ước tính chi phí đi chợ tối thiểu / thoải mái theo tùy chọn hiện tại (chạy bộ lên thực đơn thật).',
+    description: 'CHỈ dùng khi người dùng hỏi "hết khoảng bao nhiêu tiền?" để ước tính chi phí. KHÔNG dùng để từ chối khi người dùng nhờ lên thực đơn – hãy gọi propose_meal_plans.',
     parameters: obj({ days: int('Số ngày (1–7), mặc định 7'), servings: int('Số người, mặc định theo tùy chọn') }),
     label: () => 'Ước tính chi phí',
     run: (args, ctx) => {
@@ -166,8 +200,7 @@ export const TOOLS = [
   // ===== Thực đơn =====
   {
     name: 'create_meal_plan',
-    description: 'Tạo thực đơn mới (kèm danh sách đi chợ đã trừ tủ bếp) theo tùy chọn đã lưu. Muốn đổi số người/mục tiêu/món tránh… '
-      + 'thì gọi update_preferences TRƯỚC. Thực đơn mới trở thành thực đơn đang xem.',
+    description: 'Tạo thẳng thực đơn (chỉ dùng cho luồng cũ hoặc khi người dùng đã chọn rõ; với yêu cầu lên thực đơn mới hãy dùng propose_meal_plans để hỏi sức khỏe, kiểm tra ngân sách và đưa phương án trước).',
     parameters: obj({
       days: int('Số ngày 1–7, mặc định 7'),
       servings: int('Số người, mặc định theo tùy chọn'),
@@ -254,6 +287,378 @@ export const TOOLS = [
   },
 
   {
+    name: 'propose_meal_plans',
+    description: 'Đề xuất 2–3 phương án thực đơn nhiều ngày (Tiết kiệm nhất, Cân bằng nhất, Ít phải mua nhất / Đủ chất) kèm tiền đi chợ và cảnh báo, '
+      + 'CHƯA lưu hay ghi đè thực đơn hiện tại. Tự kiểm tra sức khỏe (hiện thẻ ask_household nếu chưa biết) và chặn khi ngân sách quá thấp để hỏi người dùng chọn hướng. '
+      + 'LUÔN dùng công cụ này khi người dùng nhờ lên thực đơn tuần/nhiều ngày.',
+    parameters: obj({
+      days: int('Số ngày 1–7, mặc định 7'),
+      servings: int('Số người, mặc định theo tùy chọn'),
+      startDate: str('Ngày bắt đầu YYYY-MM-DD, mặc định hôm nay'),
+      budget: int('Ngân sách đi chợ cho cả kỳ (đồng), chỉ điền khi người dùng nói rõ'),
+      mealSlots: arr(str('Bữa ăn', { enum: SLOTS }), 'Các bữa nấu ở nhà, bỏ trống = theo tùy chọn'),
+      healthConditions: healthParam,
+      skipHealthCheck: bool('Chỉ đặt true khi người dùng vừa bấm Bỏ qua thẻ hỏi sức khỏe'),
+      allowOverBudget: bool('Chỉ đặt true khi người dùng đã chọn vẫn xem phương án vượt ngân sách'),
+    }),
+    label: (a) => `Tìm phương án thực đơn ${a.days ?? 7} ngày`,
+    run: async (args, ctx) => {
+      const blocked = await ensureHouseholdHealth(args, ctx, 'plan');
+      if (blocked) return blocked;
+
+      const body = {
+        days: args.days,
+        servings: args.servings,
+        startDate: args.startDate,
+        budget: args.budget,
+        mealSlots: args.mealSlots,
+        healthConditions: args.healthConditions,
+      };
+      const clean = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
+      const res = await ctx.api('POST', '/meal-plans/proposals', clean);
+      const cheapestFull = Math.min(...res.options.map((o) => o.purchaseCost));
+      const ratio = res.budget ? cheapestFull / res.budget : 1;
+      const slotsPerDay = Math.max(1, res.mealSlots?.length ?? 3);
+      const perPersonMeal = res.budget ? Math.round(res.budget / Math.max(1, res.days * res.servings * slotsPerDay)) : 0;
+
+      const checkOneMeal = async () => {
+        const slot = res.mealSlots?.includes('DINNER') ? 'DINNER' : (res.mealSlots?.[0] ?? 'DINNER');
+        try {
+          const s = await ctx.api('POST', '/me/meal-suggestions', {
+            slot,
+            servings: res.servings,
+            budget: res.budget,
+            ...(args.healthConditions !== undefined && { healthConditions: args.healthConditions }),
+            limit: 3,
+          });
+          return { slot, cheapest: s.items?.length ? Math.min(...s.items.map((o) => o.purchaseCost)) : null };
+        } catch {
+          return { slot, cheapest: null };
+        }
+      };
+
+      const healthForward = args.healthConditions !== undefined
+        ? { healthConditions: args.healthConditions }
+        : { skipHealthCheck: true };
+
+      if (res.budget && ratio > 2.5) {
+        const { slot, cheapest: oneMealCheapest } = await checkOneMeal();
+        const feasibleDays = Math.min(res.days - 1, Math.floor((res.days * res.budget) / cheapestFull));
+        let feasibleCost = null;
+        if (feasibleDays >= 1) {
+          try {
+            const shorter = await ctx.api('POST', '/meal-plans/proposals', {
+              days: feasibleDays,
+              servings: res.servings,
+              startDate: res.startDate,
+              budget: res.budget,
+              ...(args.mealSlots && { mealSlots: args.mealSlots }),
+              ...(args.healthConditions !== undefined && { healthConditions: args.healthConditions }),
+            });
+            if (shorter.options?.length) feasibleCost = Math.min(...shorter.options.map((o) => o.purchaseCost));
+          } catch {
+            feasibleCost = null;
+          }
+        }
+
+        const group = ctx.newGroup();
+        const buttons = [];
+        if (oneMealCheapest != null && oneMealCheapest <= res.budget * 1.5) {
+          buttons.push({
+            label: `Gợi ý 1 bữa trong ${fmt(res.budget)}`,
+            primary: true,
+            actionId: ctx.registerAction(`Gợi ý 1 bữa trong ${fmt(res.budget)}`, [
+              { tool: 'suggest_meal', args: { slot, servings: res.servings, budget: res.budget, ...healthForward } },
+            ], group),
+          });
+        }
+        if (feasibleDays >= 1 && feasibleCost != null && feasibleCost <= res.budget * 1.5) {
+          buttons.push({
+            label: `Xem thực đơn ${feasibleDays} ngày (~${fmt(feasibleCost)})`,
+            actionId: ctx.registerAction(`Xem thực đơn ${feasibleDays} ngày (~${fmt(feasibleCost)})`, [
+              { tool: 'propose_meal_plans', args: { days: feasibleDays, servings: res.servings, startDate: res.startDate, budget: res.budget, allowOverBudget: true, ...(args.mealSlots && { mealSlots: args.mealSlots }), ...healthForward } },
+            ], group),
+          });
+        }
+        buttons.push({ label: 'Thêm đồ có sẵn trong tủ bếp', navigate: '/pantry' });
+        buttons.push({ label: 'Để mình đổi ngân sách', dismiss: true });
+
+        ctx.cards.push({
+          type: 'choices',
+          question: `Ngân sách ${fmt(res.budget)} cho ${res.servings} người trong ${res.days} ngày (~${fmt(perPersonMeal)}/người/bữa) không đủ theo giá chợ (thấp nhất từ ${fmt(cheapestFull)}). Mình không lên thực đơn vượt quá xa ngân sách – bạn chọn cách phù hợp nhé:`,
+          buttons,
+        });
+
+        const [pantryRes, ingRes] = await Promise.all([
+          ctx.api('GET', '/me/pantry').catch(() => ({ items: [] })),
+          ctx.api('GET', '/ingredients').catch(() => ({ items: [] })),
+        ]);
+        const cheapCatalogIngredients = cheapestIngredientsSummary(ingRes.items ?? [], res.healthConditions ?? [], { limit: 24 });
+        const pantryItems = (pantryRes.items ?? []).map((p) => `${p.name} (${p.amount} ${p.unit})`);
+
+        return {
+          budgetImpossible: true,
+          budgetInsufficient: true,
+          shownToUserAsCard: true,
+          budget: res.budget,
+          days: res.days,
+          servings: res.servings,
+          perPersonMeal,
+          cheapestFull,
+          hasBasicSeasonings: res.hasBasicSeasonings,
+          healthConditions: res.healthConditions,
+          pantryItems,
+          cheapCatalogIngredients,
+          nextStep: res.hasBasicSeasonings
+            ? `Gạo tẻ thơm, tỏi, hành tím và gia vị cơ bản đã có sẵn (0đ đi chợ). HÃY GỌI NGAY compose_custom_plan trong lượt này để soạn thực đơn tối giản ĐỦ ${res.days} ngày cho ${res.servings} người trong ngân sách ${fmt(res.budget)} bằng các nguyên liệu rẻ trong cheapCatalogIngredients (vd cơm trắng/cháo trắng + trứng gà + đậu hũ trắng + rau muống/bắp cải/bí đỏ…) và đồ sẵn có trong pantryItems.`
+            : `HÃY GỌI NGAY compose_custom_plan trong lượt này để soạn thực đơn tối giản ĐỦ ${res.days} ngày cho ${res.servings} người trong ngân sách ${fmt(res.budget)} (tính cả gạo tẻ thơm) bằng cheapCatalogIngredients và pantryItems.`,
+          ...(oneMealCheapest != null && { oneMealCheapest }),
+        };
+      }
+
+      if (res.budget && ratio > 1.5 && !args.allowOverBudget) {
+        const { slot, cheapest: oneMealCheapest } = await checkOneMeal();
+        const feasibleDays = res.days > 1 ? Math.max(1, Math.min(res.days - 1, Math.floor((res.days * res.budget) / cheapestFull))) : null;
+        let feasibleCost = null;
+        if (feasibleDays) {
+          try {
+            const shorter = await ctx.api('POST', '/meal-plans/proposals', {
+              days: feasibleDays,
+              servings: res.servings,
+              startDate: res.startDate,
+              budget: res.budget,
+              ...(args.mealSlots && { mealSlots: args.mealSlots }),
+              ...(args.healthConditions !== undefined && { healthConditions: args.healthConditions }),
+            });
+            if (shorter.options?.length) feasibleCost = Math.min(...shorter.options.map((o) => o.purchaseCost));
+          } catch {
+            feasibleCost = null;
+          }
+        }
+
+        const group = ctx.newGroup();
+        const buttons = [];
+        if (oneMealCheapest != null) {
+          buttons.push({
+            label: `Gợi ý 1 bữa trong ${fmt(res.budget)}`,
+            primary: true,
+            actionId: ctx.registerAction(`Gợi ý 1 bữa trong ${fmt(res.budget)}`, [
+              { tool: 'suggest_meal', args: { slot, servings: res.servings, budget: res.budget, ...healthForward } },
+            ], group),
+          });
+        }
+        if (feasibleDays && feasibleCost != null) {
+          buttons.push({
+            label: `Xem thực đơn ${feasibleDays} ngày (~${fmt(feasibleCost)})`,
+            actionId: ctx.registerAction(`Xem thực đơn ${feasibleDays} ngày (~${fmt(feasibleCost)})`, [
+              { tool: 'propose_meal_plans', args: { days: feasibleDays, servings: res.servings, startDate: res.startDate, budget: res.budget, allowOverBudget: true, ...(args.mealSlots && { mealSlots: args.mealSlots }), ...healthForward } },
+            ], group),
+          });
+        }
+        buttons.push({
+          label: `Vẫn xem ${res.days} ngày rẻ nhất (~${fmt(cheapestFull)})`,
+          actionId: ctx.registerAction(`Xem ${res.days} ngày rẻ nhất (~${fmt(cheapestFull)})`, [
+            { tool: 'propose_meal_plans', args: { days: res.days, servings: res.servings, startDate: res.startDate, budget: res.budget, allowOverBudget: true, ...(args.mealSlots && { mealSlots: args.mealSlots }), ...healthForward } },
+          ], group),
+        });
+        buttons.push({ label: 'Để mình đổi ngân sách', dismiss: true });
+
+        ctx.cards.push({
+          type: 'choices',
+          question: `Ngân sách ${fmt(res.budget)} chưa đủ cho ${res.servings} người trong ${res.days} ngày (thấp nhất từ ${fmt(cheapestFull)}). Bạn muốn làm cách nào?`,
+          buttons,
+        });
+
+        return {
+          budgetInsufficient: true,
+          shownToUserAsCard: true,
+          budget: res.budget,
+          days: res.days,
+          servings: res.servings,
+          cheapestFull,
+          ...(feasibleDays && { feasibleDays }),
+          ...(oneMealCheapest != null && { oneMealCheapest }),
+        };
+      }
+
+      const group = ctx.newGroup();
+      ctx.cards.push({
+        type: 'plan_options',
+        title: `Phương án thực đơn ${res.days} ngày · ${res.servings} người`,
+        advice: res.advice,
+        disclaimer: res.disclaimer,
+        note: res.hasBasicSeasonings ? 'chưa tính gạo, gia vị có sẵn' : undefined,
+        options: res.options.map((o) => ({
+          label: o.label,
+          purchaseCost: o.purchaseCost,
+          kcal: o.kcal,
+          protein: o.protein,
+          vegGrams: o.vegGrams,
+          shoppingCount: o.shoppingCount,
+          tripsCount: o.tripsCount,
+          sampleDishes: o.sampleDishes,
+          warnings: o.warnings,
+          buttons: [
+            {
+              label: 'Áp dụng thực đơn này',
+              primary: true,
+              actionId: ctx.registerAction(`Áp dụng thực đơn ${res.days} ngày (${o.label})`, [
+                { tool: 'apply_meal_plan', args: { proposalId: o.proposalId } },
+              ], group),
+            },
+          ],
+        })),
+      });
+
+      return {
+        shownToUserAsCardWithButtons: true,
+        days: res.days,
+        servings: res.servings,
+        ...(res.budget && { budget: res.budget }),
+        options: res.options.map((o) => ({
+          label: o.label,
+          purchaseCost: o.purchaseCost,
+          kcalPerPersonDay: o.kcal,
+          proteinPerPersonDay: o.protein,
+          sampleDishes: o.sampleDishes,
+          warnings: o.warnings.map((w) => w.text),
+        })),
+      };
+    },
+  },
+  {
+    name: 'compose_custom_plan',
+    description: 'Soạn thực đơn cá nhân hóa bằng nguyên liệu thật (gạo, trứng, đậu hũ, rau…) khi kho món có sẵn quá đắt so với ngân sách '
+      + 'hoặc khi người dùng cần món tối giản / ngoài kho món. Code sẽ tự tính tiền đi chợ THẬT (trừ đồ trong tủ bếp & gia vị sẵn có), '
+      + 'lọc bệnh lý (nếu vi phạm sẽ báo để bạn sửa) và hiện thẻ phương án có nút "Áp dụng thực đơn này". '
+      + 'Nếu cả tuần vẫn vượt quá xa ngân sách (> 2.5x), code tự tính ra số ngày tối đa ngân sách đủ chi trả.',
+    parameters: obj({
+      label: str('Tên phương án ngắn gọn, vd "Tiết kiệm tối giản"'),
+      days: int('Số ngày 1–7'),
+      servings: int('Số người'),
+      startDate: str('Ngày bắt đầu YYYY-MM-DD, mặc định hôm nay'),
+      budget: int('Ngân sách cho cả kỳ (đồng)'),
+      healthConditions: healthParam,
+      skipHealthCheck: bool('Chỉ đặt true khi người dùng vừa bấm Bỏ qua thẻ hỏi sức khỏe'),
+      recipes: arr(obj({
+        key: str('Mã ngắn tự đặt trong lượt này, vd "com-trang", "trung-chien", "rau-muong-luoc"'),
+        name: str('Tên món tiếng Việt có dấu'),
+        slot: slotParam,
+        role: str('Vai trò trong mâm', { enum: ['ONE_DISH', 'MAIN', 'SOUP', 'VEG', 'RICE', 'SNACK'] }),
+        minutes: int('Thời gian nấu (phút)'),
+        ingredients: arr(obj({
+          name: str('Tên nguyên liệu (ưu tiên lấy đúng tên trong cheapCatalogIngredients)'),
+          amount: num('Lượng cho 1 PHẦN ĂN (code sẽ tự nhân theo số người)'),
+          unit: str('Đơn vị: g, ml, quả, miếng, bó…'),
+        }, ['name', 'amount', 'unit']), 'Nguyên liệu cho 1 phần ăn'),
+        steps: arr(str('Bước nấu ngắn'), 'Cách nấu ngắn gọn'),
+      }, ['key', 'name', 'slot', 'role', 'ingredients']), 'Danh sách món tự soạn (dùng lại key giữa các ngày để tiết kiệm)'),
+      schedule: arr(obj({
+        slots: arr(obj({
+          slot: slotParam,
+          dishKeys: arr(str('key của món trong recipes'), 'Các món của bữa này'),
+        }, ['slot', 'dishKeys']), 'Các bữa trong ngày'),
+      }, ['slots']), 'Lịch ăn từng ngày (có thể đưa 2–3 ngày mẫu để lặp cho đủ kỳ)'),
+    }, ['days', 'recipes', 'schedule']),
+    label: (a) => `Soạn phương án cá nhân hóa ${a.days ?? 7} ngày`,
+    run: async (args, ctx) => {
+      const blocked = await ensureHouseholdHealth(args, ctx, 'plan');
+      if (blocked) return blocked;
+
+      const body = {
+        label: args.label,
+        days: args.days,
+        servings: args.servings,
+        startDate: args.startDate,
+        budget: args.budget,
+        healthConditions: args.healthConditions,
+        recipes: args.recipes,
+        schedule: args.schedule,
+      };
+      const clean = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined));
+      const res = await ctx.api('POST', '/meal-plans/custom-proposals', clean);
+      if (res.healthViolation) {
+        return {
+          healthViolation: true,
+          issues: res.issues,
+          hint: 'Có món vi phạm tình trạng sức khỏe của nhà người dùng. Hãy đổi nguyên liệu không hợp rồi gọi lại compose_custom_plan.',
+        };
+      }
+
+      // Nếu vừa có thẻ choices từ budgetImpossible trong cùng lượt, bỏ thẻ đó đi để không chồng 2 thẻ lên nhau
+      for (let i = ctx.cards.length - 1; i >= 0; i--) {
+        if (ctx.cards[i].type === 'choices') ctx.cards.splice(i, 1);
+      }
+
+      const group = ctx.newGroup();
+      ctx.cards.push({
+        type: 'plan_options',
+        title: `Phương án cá nhân hóa ${res.days} ngày · ${res.servings} người`,
+        advice: res.advice,
+        disclaimer: res.disclaimer,
+        note: res.hasBasicSeasonings ? 'chưa tính gạo, gia vị có sẵn' : undefined,
+        options: res.options.map((o) => ({
+          label: o.label,
+          purchaseCost: o.purchaseCost,
+          kcal: o.kcal,
+          protein: o.protein,
+          vegGrams: o.vegGrams,
+          shoppingCount: o.shoppingCount,
+          tripsCount: o.tripsCount,
+          sampleDishes: o.sampleDishes,
+          warnings: o.warnings,
+          buttons: [
+            {
+              label: 'Áp dụng thực đơn này',
+              primary: true,
+              actionId: ctx.registerAction(`Áp dụng thực đơn ${o.days} ngày (${o.label})`, [
+                { tool: 'apply_meal_plan', args: { proposalId: o.proposalId } },
+              ], group),
+            },
+          ],
+        })),
+      });
+
+      return {
+        shownToUserAsCardWithButtons: true,
+        days: res.days,
+        servings: res.servings,
+        hasBasicSeasonings: res.hasBasicSeasonings,
+        healthConditions: res.healthConditions,
+        ...(res.budget && { budget: res.budget }),
+        ...(res.trimmedToDays && {
+          trimmedToDays: res.trimmedToDays,
+          requestedDays: res.requestedDays,
+          requestedCost: res.requestedCost,
+          requestedKcal: res.requestedKcal,
+        }),
+        options: res.options.map((o) => ({
+          label: o.label,
+          days: o.days,
+          purchaseCost: o.purchaseCost,
+          kcalPerPersonDay: o.kcal,
+          proteinPerPersonDay: o.protein,
+          sampleDishes: o.sampleDishes,
+          shoppingPreview: o.shoppingPreview,
+          warnings: o.warnings.map((w) => w.text),
+        })),
+      };
+    },
+  },
+  {
+    name: 'apply_meal_plan',
+    description: 'Áp dụng 1 phương án thực đơn từ propose_meal_plans vào thực đơn đang dùng của người dùng.',
+    parameters: obj({ proposalId: str('Mã phương án thực đơn') }, ['proposalId']),
+    changes: ['plan', 'shopping'],
+    label: () => 'Áp dụng thực đơn đã chọn',
+    run: async (args, ctx) => {
+      const plan = await ctx.api('POST', `/meal-plans/proposals/${encodeURIComponent(args.proposalId)}/apply`);
+      ctx.cache.planId = plan.id;
+      ctx.clientActions.push({ type: 'activePlan', planId: plan.id });
+      return { applied: true, planId: plan.id, purchaseCost: plan.totalCost, days: plan.days.length };
+    },
+  },
+  {
     name: 'suggest_meal',
     description: 'Gợi ý 1 bữa ăn cụ thể từ kho món của app (vd "bữa tối nay cho 6 người, có người gout và em bé") – lọc theo sức khỏe, '
       + 'chấm điểm dinh dưỡng + giá + đồ trong tủ. App tự hiện THẺ có nút "Thêm vào thực đơn" và "Xem công thức" cho người dùng bấm, '
@@ -265,9 +670,12 @@ export const TOOLS = [
       healthConditions: healthParam,
       avoid: arr(str('Món/nguyên liệu cần tránh thêm'), 'Món cần tránh (bỏ trống = theo tùy chọn)'),
       budget: int('Ngân sách cho cả bữa, đồng (vd 100000). Chỉ điền khi người dùng nói rõ'),
+      skipHealthCheck: bool('Chỉ đặt true khi người dùng vừa bấm Bỏ qua thẻ hỏi sức khỏe'),
     }, ['slot']),
     label: (a) => `Gợi ý ${slotName(a.slot)}${a.servings ? ` cho ${a.servings} người` : ''}`,
     run: async (args, ctx) => {
+      const blocked = await ensureHouseholdHealth(args, ctx, 'suggest');
+      if (blocked) return blocked;
       const body = { slot: args.slot, date: args.date, servings: args.servings, healthConditions: args.healthConditions, avoid: args.avoid, budget: args.budget, limit: 3 };
       const s = await ctx.api('POST', '/me/meal-suggestions', Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
       if (!s.items.length) throw new ToolError('Không có món nào trong kho hợp với các điều kiện này.');

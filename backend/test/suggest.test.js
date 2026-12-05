@@ -148,4 +148,36 @@ describe('POST /me/meal-suggestions', () => {
     const bad = await call('POST', '/me/meal-suggestions', { token, body: { slot: 'DINNER', budget: -5 } });
     assert.equal(bad.status, 400);
   });
+
+  it('cảnh báo Hơi ít đạm, Ít rau (trừ bữa sáng), thứ tự warn→good→info, limit<3 giữ Rẻ nhất, Ít phải mua nhất chọn ít thứ nhất', () => {
+    const muscleDinner = suggestMeals({ ...base, servings: 6, goal: 'Tăng cơ' }, { slot: 'DINNER' });
+    assert.ok(muscleDinner.some((o) => texts(o).some((t) => /^Hơi ít đạm: \d+ g\/người$/.test(t))), 'nên có cảnh báo ít đạm khi mục tiêu Tăng cơ');
+
+    // Bữa sáng không bao giờ có cảnh báo "Ít rau"
+    const breakfast = suggestMeals(base, { slot: 'BREAKFAST' });
+    for (const o of breakfast) assert.ok(!texts(o).includes('Ít rau'));
+
+    // Thứ tự cảnh báo: warn trước good, good trước info
+    const pantry = [{ name: 'Thịt heo xay', ingredientId: 'thit-heo-xay', amount: 2000, unit: 'g', expiresOn: '2026-12-08' }];
+    const withPantry = suggestMeals({ ...base, servings: 2, pantry }, { slot: 'DINNER', budget: 10_000 });
+    const rankType = { warn: 0, good: 1, info: 2 };
+    for (const o of withPantry) {
+      for (let i = 1; i < o.warnings.length; i++) {
+        assert.ok(rankType[o.warnings[i - 1].type] <= rankType[o.warnings[i].type], JSON.stringify(o.warnings));
+      }
+    }
+
+    // limit < 3 luôn giữ "Rẻ nhất"
+    const limited = suggestMeals(base, { slot: 'DINNER', limit: 1 });
+    assert.equal(limited.length, 1);
+    assert.equal(limited[0].label, 'Rẻ nhất');
+
+    // "Ít phải mua nhất" không có số thứ cần mua lớn hơn phương án khác cùng trong ngân sách
+    const full = suggestMeals({ ...base, servings: 2 }, { slot: 'DINNER' });
+    const fewest = byLabel(full, 'Ít phải mua nhất');
+    if (fewest) {
+      const otherBuy = full.filter((o) => o.label !== 'Rẻ nhất').map((o) => o.toBuy.length);
+      assert.equal(fewest.toBuy.length, Math.min(...otherBuy));
+    }
+  });
 });

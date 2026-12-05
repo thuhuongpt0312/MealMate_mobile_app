@@ -51,6 +51,8 @@ export const defaultPreferences = () => ({
   hasBasicSeasonings: true,
   /** Tình trạng sức khỏe của người trong nhà (OBESITY, GOUT, LIVER, TODDLER, DIABETES, HYPERTENSION) – lọc món cho cả mâm. */
   healthConditions: [],
+  /** Đã từng xác nhận tình trạng sức khỏe chưa (server tự đặt true khi lưu healthConditions). */
+  healthConfirmed: false,
 });
 
 export const defaultSystemSettings = () => ({

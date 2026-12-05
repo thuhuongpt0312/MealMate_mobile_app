@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.data.remote.MealPlanDto
+import vn.edu.uth.mealmate.data.remote.effectiveSlots
 import vn.edu.uth.mealmate.ui.components.LoadingView
 import vn.edu.uth.mealmate.ui.components.MealThumbnail
 import vn.edu.uth.mealmate.ui.components.MessageView
@@ -245,19 +246,26 @@ private fun PlanContent(
 
     Spacer(Modifier.height(12.dp))
 
-    day?.meals.orEmpty().forEach { mealId ->
-        val recipe = plan.recipes?.get(mealId)
-        MealCardItem(
-            mealId = mealId,
-            imageUrl = recipe?.imageUrl,
-            slotName = recipe?.slot?.let { slot -> MealSlot.entries.find { it.name == slot }?.label }?.uppercase() ?: "MÓN ĂN",
-            title = recipe?.name ?: mealId,
-            subtitle = recipe?.let {
-                if (it.available == false) "Món đã ngừng phục vụ" else "${it.minutes} phút · ${formatVnd(it.pricePerServing)}/phần"
-            }.orEmpty(),
-            onClick = { onOpenMeal(mealId, plan.servings) },
-        )
-        Spacer(Modifier.height(10.dp))
+    val recipes = plan.recipes.orEmpty()
+    day?.effectiveSlots(recipes).orEmpty().forEach { (slotKey, dishIds) ->
+        val slotLabel = MealSlot.entries.find { it.name == slotKey }?.label?.uppercase() ?: "MÓN ĂN"
+        val hasRice = dishIds.any { recipes[it]?.role == "RICE" }
+        val coreIds = dishIds.filter { recipes[it]?.role != "RICE" }.ifEmpty { dishIds }
+        coreIds.forEachIndexed { idx, mealId ->
+            val recipe = recipes[mealId]
+            val title = (recipe?.name ?: mealId) + if (idx == 0 && hasRice && recipe?.role != "RICE") " + cơm" else ""
+            MealCardItem(
+                mealId = mealId,
+                imageUrl = recipe?.imageUrl,
+                slotName = slotLabel,
+                title = title,
+                subtitle = recipe?.let {
+                    if (it.available == false) "Món đã ngừng phục vụ" else "${it.minutes} phút · ${formatVnd(it.pricePerServing)}/phần"
+                }.orEmpty(),
+                onClick = { onOpenMeal(mealId, plan.servings) },
+            )
+            Spacer(Modifier.height(10.dp))
+        }
     }
 
     Spacer(Modifier.height(10.dp))

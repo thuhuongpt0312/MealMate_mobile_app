@@ -207,7 +207,12 @@ describe('quét hóa đơn → tủ bếp', () => {
     const { token } = await register();
     await call('PUT', '/me/preferences', { token, body: { mealSlots: ['DINNER'] } });
     const plan = (await call('POST', '/meal-plans', { token, body: { days: 3, servings: 2 } })).body;
+    await call('POST', `/meal-plans/${plan.id}/shopping-list`, {
+      token,
+      body: { name: 'Thịt heo xay', amount: 300, unit: 'g', group: 'PROTEIN' },
+    });
     const beforeList = (await call('GET', `/meal-plans/${plan.id}/shopping-list`, { token })).body.items;
+    assert.ok(beforeList.some((i) => /thịt heo xay/i.test(i.name) && !i.bought));
 
     fakeModel({ classify: classifyMangTayDauPhu });
     const draft = (await call('POST', '/me/pantry/scan', { token, body: { image: IMAGE } })).body;

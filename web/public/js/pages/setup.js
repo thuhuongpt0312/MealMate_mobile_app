@@ -46,19 +46,27 @@ export default function render(container, { query }) {
   let step = 1;
   let prefs;
   let maxServings = 10;
+  let healthTouched = false;
+  let healthNone = false;
   let estimate = null; // { minimum, comfortable, suggestedWeeklyBudget } cho tùy chọn đang chọn
   let estimateKey = '';
 
-  // Ước tính chi phí chạy trên server với đúng bộ lên thực đơn → con số gợi ý là thật, không đoán
+  // Ước tính chi phí chạy trên server với tùy chọn nháp (không ghi tạm vào DB để tránh bật nhầm healthConfirmed)
   const refreshEstimate = async () => {
     const key = JSON.stringify([prefs.servings, prefs.mealSlots, prefs.goal, prefs.avoid, prefs.hasBasicSeasonings, prefs.healthConditions]);
     if (key === estimateKey) return;
     estimateKey = key;
     estimate = null;
     try {
-      // Lưu tạm tùy chọn để server ước tính đúng (chưa lưu ngân sách)
-      await me.savePreferences({ mealSlots: prefs.mealSlots, goal: prefs.goal, avoid: prefs.avoid, hasBasicSeasonings: prefs.hasBasicSeasonings, healthConditions: prefs.healthConditions });
-      const result = await me.estimate({ days: 7, servings: prefs.servings });
+      const result = await me.estimate({
+        days: 7,
+        servings: prefs.servings,
+        mealSlots: prefs.mealSlots,
+        goal: prefs.goal,
+        avoid: prefs.avoid,
+        hasBasicSeasonings: prefs.hasBasicSeasonings,
+        healthConditions: prefs.healthConditions,
+      });
       if (key === estimateKey) {
         estimate = result;
         if (!prefs.budgetTouched) prefs.weeklyBudget = result.suggestedWeeklyBudget;
@@ -84,7 +92,8 @@ export default function render(container, { query }) {
         withBusy(next, async () => {
           next.textContent = 'Đang lưu…';
           try {
-            const { budgetTouched, ...body } = prefs;
+            const { budgetTouched, healthConditions, ...rest } = prefs;
+            const body = healthTouched ? { ...rest, healthConditions } : rest;
             await me.savePreferences(body);
             navigate(editing ? '/profile' : '/home', { replace: true });
           } catch (err) {
@@ -137,11 +146,21 @@ export default function render(container, { query }) {
         }))),
         h('h2', { style: { marginTop: '12px' } }, 'Sức khỏe người trong nhà'),
         h('p.muted', 'Cả nhà ăn chung mâm nên thực đơn chỉ chọn món hợp với mọi người (ví dụ có người gout thì bỏ tôm, mực, thịt bò). Chỉ để tham khảo, không thay lời khuyên bác sĩ.'),
-        h('div.chips', HEALTH.map(([key, label]) => chip(label, prefs.healthConditions.includes(key), () => {
-          prefs.healthConditions = toggleIn(prefs.healthConditions, key);
-          draw();
-          refreshEstimate();
-        }))),
+        h('div.chips',
+          HEALTH.map(([key, label]) => chip(label, prefs.healthConditions.includes(key), () => {
+            prefs.healthConditions = toggleIn(prefs.healthConditions, key);
+            healthTouched = true;
+            healthNone = false;
+            draw();
+            refreshEstimate();
+          })),
+          chip('Không ai bị bệnh', healthNone && !prefs.healthConditions.length, () => {
+            prefs.healthConditions = [];
+            healthTouched = true;
+            healthNone = true;
+            draw();
+            refreshEstimate();
+          })),
         h('div.card.row.between', { style: { marginTop: '8px' } },
           h('div', h('strong', 'Bếp đã có gia vị cơ bản'),
             h('div.muted.small', 'Gạo, tỏi, hành tím, nước mắm, dầu ăn, đường, muối, hạt nêm, tiêu, nước tương, dầu hào – không đưa vào danh sách đi chợ.')),
@@ -199,6 +218,8 @@ export default function render(container, { query }) {
       // Người dùng đã có ngân sách riêng (đang sửa) thì không tự đổi theo gợi ý
       budgetTouched: editing,
     };
+    healthTouched = Boolean(data.healthConfirmed || data.healthConditions?.length);
+    healthNone = Boolean(data.healthConfirmed && !data.healthConditions?.length);
     queueMicrotask(draw);
     return h('div');
   });

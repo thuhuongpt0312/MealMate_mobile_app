@@ -103,7 +103,11 @@ data class AssistantOptionDto(
     val purchaseCost: Double? = null,
     val kcal: Double? = null,
     val protein: Double? = null,
+    val vegGrams: Double? = null,
     val minutes: Double? = null,
+    val shoppingCount: Int? = null,
+    val tripsCount: Int? = null,
+    val sampleDishes: List<String>? = null,
     val warnings: List<AssistantWarningDto>? = null,
     val buttons: List<AssistantButtonDto>? = null,
 )

@@ -165,41 +165,18 @@ class MealMateRepository private constructor(private val api: MealMateApi = ApiC
 
     suspend fun getPlans(): Result<List<MealPlanDto>> = call { plans().items }
 
-    suspend fun getPlan(id: String): Result<MealPlanDto> = call { plan(id).withPlanSlots() }
+    suspend fun getPlan(id: String): Result<MealPlanDto> = call { plan(id) }
 
     /** Thực đơn đang chọn, không có thì lấy thực đơn mới nhất. null nếu người dùng chưa tạo thực đơn nào. */
     suspend fun getActivePlan(): Result<MealPlanDto?> = call {
         val id = _activePlanId.value ?: plans().items.firstOrNull()?.id
-        id?.let { plan(it).withPlanSlots() }
+        id?.let { plan(it) }
     }
 
     suspend fun getShoppingList(planId: String): Result<ShoppingListDto> = call { shoppingList(planId) }
 
     suspend fun setBought(planId: String, itemId: String, bought: Boolean): Result<ShoppingItemDto> =
         call { setBought(planId, itemId, BoughtRequest(bought)) }
-
-    /**
-     * Backend mới chỉ gắn mỗi món một bữa chính (món bữa tối thường ghi là LUNCH), còn bữa thật nằm ở
-     * `days[].slots`. Màn Thực đơn, Trang chủ, Dinh dưỡng đang nhóm theo `recipe.slot`, nên ở đây đặt lại `slot`
-     * của từng món trong thực đơn thành bữa nó xuất hiện nhiều nhất (hòa thì bữa gặp trước).
-     */
-    private fun MealPlanDto.withPlanSlots(): MealPlanDto {
-        val recipes = recipes ?: return this
-        val counts = LinkedHashMap<String, LinkedHashMap<String, Int>>()
-        days.forEach { day ->
-            day.slots.orEmpty().forEach { s ->
-                val slot = s.slot ?: return@forEach
-                s.dishes.orEmpty().forEach { id -> counts.getOrPut(id) { LinkedHashMap() }.merge(slot, 1, Int::plus) }
-            }
-        }
-        if (counts.isEmpty()) return this
-        return copy(
-            recipes = recipes.mapValues { (id, r) ->
-                val best = counts[id]?.maxByOrNull { it.value }?.key
-                if (best != null) r.copy(slot = best) else r
-            },
-        )
-    }
 
     private fun onSignedIn(token: String, user: UserDto): UserDto {
         SessionManager.save(token, user.role, user.id)

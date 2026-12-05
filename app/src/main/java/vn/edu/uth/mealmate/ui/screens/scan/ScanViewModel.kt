@@ -26,6 +26,7 @@ import vn.edu.uth.mealmate.data.remote.ScanDraftDto
 import vn.edu.uth.mealmate.data.remote.ScanRequest
 import vn.edu.uth.mealmate.data.remote.scanApi
 import vn.edu.uth.mealmate.data.remote.toUserErrorMessage
+import vn.edu.uth.mealmate.data.repository.MealMateRepository
 import vn.edu.uth.mealmate.util.formatAmount
 import vn.edu.uth.mealmate.util.parseAmount
 
@@ -161,6 +162,10 @@ class ScanViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 val result = scanApi.commit(review.draftId, body)
+                if (review.mode == ScanMode.Purchase) {
+                    val repo = MealMateRepository.instance
+                    repo.selectPlan(repo.activePlanId.value)
+                }
                 _done.value = (result.added?.size ?: review.keptCount) to (result.ticked ?: 0)
             } catch (e: CancellationException) {
                 throw e
@@ -208,8 +213,8 @@ private fun ScanDraftDto.toReview(): ScanUiState.Review {
         total = total?.takeIf { it > 0 } ?: ordered.sumOf { it.price ?: 0L }.takeIf { it > 0 },
         rows = ordered,
         skipped = skipped.orEmpty().mapNotNull { it.text?.takeIf { t -> t.isNotBlank() } },
-        // Hóa đơn / đơn online / ảnh đồ mua = vừa mua; còn lại coi như đồ đang có sẵn
-        mode = if (kind == "other") ScanMode.Inventory else ScanMode.Purchase,
+        // Hóa đơn / đơn online / ảnh đồ vừa mua = vừa mua; còn lại (tủ lạnh/kệ bếp/khác) = đang có sẵn
+        mode = if (kind in setOf("groceries", "receipt", "order")) ScanMode.Purchase else ScanMode.Inventory,
     )
 }
 

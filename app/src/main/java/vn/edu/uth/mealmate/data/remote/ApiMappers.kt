@@ -9,13 +9,14 @@ import vn.edu.uth.mealmate.data.model.MealSlot
 import vn.edu.uth.mealmate.data.model.PantryItem
 import vn.edu.uth.mealmate.data.model.ShoppingItem
 import java.io.IOException
+import kotlin.math.roundToLong
 
 fun IngredientDto.toDomain(): Ingredient = Ingredient(
     name = name,
     amount = amount,
     unit = unit,
     group = runCatching { FoodGroup.valueOf(group) }.getOrDefault(FoodGroup.OTHER),
-    unitPrice = unitPrice,
+    unitPrice = unitPrice.roundToLong(),
 )
 
 fun RecipeDto.toDomain(): Meal = Meal(
@@ -66,7 +67,7 @@ fun Throwable.parseError(): ParsedError {
             }.getOrNull()
             val code = json?.optString("code")?.ifBlank { null }
             val message = when {
-                code == "MAINTENANCE" || http == 503 ->
+                code == "MAINTENANCE" ->
                     "Hệ thống đang bảo trì, tạm thời chưa tạo được thực đơn. Vui lòng thử lại sau."
                 code == "ACCOUNT_LOCKED" -> "Tài khoản đã bị khóa"
                 else -> json?.optString("error")?.ifBlank { null } ?: "Lỗi phản hồi từ máy chủ ($http)"
